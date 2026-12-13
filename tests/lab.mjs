@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {demo, readRecording, simulate, run, neutral, locate} from "../trajectory-lab/model.mjs";
+import {demo, readRecording, simulate, run, neutral, locate, gridTicks} from "../trajectory-lab/model.mjs";
 
 const track = demo();
 const straight = Array.from({length: 101}, (_,i) => [i/10, i/5, 0, 0]);
@@ -39,4 +39,19 @@ test("invalid input, disjoint clocks and timestamp cursor", () => {
   assert.throws(() => run(straight, straight.map(([t,...p])=>[t+30,...p]),neutral), /overlap/);
   const s = [{time:1},{time:3},{time:10}];
   assert.deepEqual([-1,2.5,5,8,12].map(t=>locate(s,t)),[0,1,1,2,2]);
+});
+
+test("yaw rotates accumulated source-frame drift about the first pose", () => {
+  const path = [[10, 3, 4, 5], [12, 4, 6, 5]];
+  const [, [, x, y]] = simulate(path, {...neutral, drift: 10, yaw: 90});
+  assert.ok(Math.abs(x - 1) < 1e-12);
+  assert.ok(Math.abs(y - 5.2) < 1e-12);
+});
+
+test("grid spans both margins and preserves small ticks at large offsets", () => {
+  assert.deepEqual(gridTicks(0, 600, 100), [-3, -2, -1, 0, 1, 2, 3]);
+  const ticks = gridTicks(1000000, 400, 80000);
+  assert.ok(ticks.length >= 3);
+  assert.equal(new Set(ticks).size, ticks.length);
+  assert.deepEqual(gridTicks(0, 0, 0), []);
 });

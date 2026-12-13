@@ -73,6 +73,7 @@ jobs:
             evaluation.mjs
             workbench.mjs
             main.js
+            diagnostics.js
             mavlink_wasm.js
             mavlink_wasm.wasm
             stream_*.bin

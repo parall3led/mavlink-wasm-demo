@@ -1,7 +1,7 @@
 FROM nginx:alpine AS preview
 COPY trajectory-lab/ /usr/share/nginx/html/trajectory-lab/
 RUN sed -i 's/application\/javascript[[:space:]]*js;/application\/javascript js mjs;/' /etc/nginx/mime.types
-COPY index.html style.css main.js replay.js evaluation.mjs workbench.mjs mavlink_wasm.js mavlink_wasm.wasm stream_*.bin /usr/share/nginx/html/
+COPY index.html style.css main.js diagnostics.js replay.js evaluation.mjs workbench.mjs mavlink_wasm.js mavlink_wasm.wasm stream_*.bin /usr/share/nginx/html/
 
 # Keep this tag aligned with the Playwright version in package-lock.json.
 FROM mcr.microsoft.com/playwright:v1.49.1-noble AS checks
@@ -17,6 +17,6 @@ COPY tests/ tests/
 COPY trajectory-lab/ trajectory-lab/
 COPY adapters/ adapters/
 COPY tools/ tools/
-COPY index.html style.css main.js replay.js evaluation.mjs workbench.mjs mavlink_wasm.js mavlink_wasm.wasm stream_*.bin ./
+COPY index.html style.css main.js diagnostics.js replay.js evaluation.mjs workbench.mjs mavlink_wasm.js mavlink_wasm.wasm stream_*.bin ./
 RUN make lab-test && node --test tests/replay.mjs tests/evaluation.mjs && npm run test:smoke && node tests/trajectory.mjs
 CMD ["npm", "run", "test:browser"]

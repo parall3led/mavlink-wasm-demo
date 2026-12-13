@@ -11,6 +11,7 @@
 !index.html
 !style.css
 !main.js
+!diagnostics.js
 !replay.js
 !mavlink_wasm.js
 !mavlink_wasm.wasm

@@ -1,4 +1,4 @@
-import { demo, neutral, presets, readRecording, run, locate } from "./model.mjs";
+import { demo, neutral, presets, readRecording, run, locate, gridTicks } from "./model.mjs";
 
 const el = id => document.getElementById(id);
 const controls = [
@@ -120,19 +120,13 @@ function trackLayer(samples) {
   const scale = Math.min((w-78)/Math.max(.01,x1-x0),(h-64)/Math.max(.01,y1-y0));
   const X = x => w/2 + (x-(x0+x1)/2)*scale;
   const Y = y => h/2 - (y-(y0+y1)/2)*scale;
-  // At extreme zoom the `.find` can return undefined → step=NaN → every
-  // subsequent grid-line and label math produces NaN and paints nothing.
-  // Fall back to 10*base so axis labels keep drawing at the outer edge.
-  const base = 10 ** Math.floor(Math.log10(60/scale));
-  const step = ([1,2,5,10].find(n=>n*base*scale>=60) || 10) * base;
-  const label = n => String(Number(n.toPrecision(5)));
-  for(let x=Math.ceil((x0-40/scale)/step)*step; X(x)<w; x+=step) {
+  for (const x of gridTicks((x0+x1)/2, w, scale)) {
     line(ctx,X(x),0,X(x),h,"#dce6e5");
-    ctx.fillText(label(x),X(x)+4,h-9);
+    ctx.fillText(String(x),X(x)+4,h-9);
   }
-  for(let y=Math.ceil((y0-40/scale)/step)*step; Y(y)>0; y+=step) {
+  for (const y of gridTicks((y0+y1)/2, h, scale)) {
     line(ctx,0,Y(y),w,Y(y),"#dce6e5");
-    ctx.fillText(label(y),6,Y(y)-4);
+    ctx.fillText(String(y),6,Y(y)-4);
   }
   const stride = Math.max(1,Math.ceil(samples.length/6000));
   for (const [field,color] of [["reference",blue],["aligned",orange]]) {

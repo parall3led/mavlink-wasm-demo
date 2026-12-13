@@ -104,3 +104,17 @@ export function locate(samples, time) {
   }
   return a && time - samples[a-1].time < samples[a].time - time ? a-1 : a;
 }
+
+// Cover the visible extent, including margins when the other axis limits zoom.
+export function gridTicks(center, pixels, scale) {
+  if (!(scale > 0) || !Number.isFinite(scale)) return [];
+  const exponent = Math.floor(Math.log10(60 / scale));
+  const base = 10 ** exponent;
+  const step = ([1, 2, 5, 10].find(n => n * base * scale >= 60) || 10) * base;
+  const radius = pixels / (2 * scale);
+  const start = Math.ceil((center - radius) / step);
+  const end = Math.floor((center + radius) / step);
+  const digits = Math.max(0, -exponent);
+  return Array.from({length: end - start + 1}, (_, i) =>
+    Number(((start + i) * step).toFixed(digits)));
+}
