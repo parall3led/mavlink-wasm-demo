@@ -2,7 +2,7 @@
 #
 # `make` produces everything GitHub Pages serves:
 #   mavlink_wasm.js / mavlink_wasm.wasm   — emscripten build of src/mavlink_wasm.cpp
-#   stream.bin                            — synthetic MAVLink v2 byte stream
+#   stream_*.bin                          — synthetic MAVLink v2 streams
 #
 # Static assets (index.html / main.js / style.css) live at repo root already.
 
@@ -44,8 +44,10 @@ $(TUM_BIN): src/tum_to_mavlink.cpp src/mavlink_v2.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ src/tum_to_mavlink.cpp
 
-test: wasm streams
+test: all
+	node --test tests/replay.mjs
 	node tests/smoke.mjs
+	node tests/trajectory.mjs
 
 clean:
 	rm -rf build $(WASM_OUT) mavlink_wasm.wasm $(STREAMS)

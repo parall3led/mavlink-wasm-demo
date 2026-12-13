@@ -2,7 +2,6 @@
   "name": "mavlink-wasm-demo",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "Tooling for the WASM demo; the actual bundle is the flat files at repo root.",
   "scripts": {
     "test:smoke":   "node tests/smoke.mjs",

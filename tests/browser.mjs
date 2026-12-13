@@ -1,14 +1,4 @@
-// tests/browser.mjs — headless-browser smoke of the Pages bundle.
-//
-// Serves the repo over localhost (no external deps beyond node), opens the
-// page in headless chromium, waits for autoplay + preroll to populate, and
-// asserts:
-//   - zero console errors (so main.js can't reference a missing DOM id)
-//   - zero uncaught page errors
-//   - zero failed network requests (every stream + wasm + script loads)
-//   - CRC-ok counter advanced within 3 s (so the WASM parser actually ran)
-//   - at least one LOCAL_POSITION_NED landed in the messages pane
-
+import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -30,8 +20,8 @@ const MIME = {
 };
 
 const server = createServer(async (req, res) => {
-  const urlPath = req.url === "/" ? "/index.html" : req.url.split("?")[0];
-  const file = path.join(root, urlPath);
+  const urlPath = new URL(req.url, url).pathname;
+  const file = path.join(root, urlPath === "/" ? "index.html" : urlPath);
   try {
     const s = await stat(file);
     if (!s.isFile()) throw new Error("not a file");
@@ -47,44 +37,50 @@ const { port } = server.address();
 const url = `http://127.0.0.1:${port}/`;
 console.log(`serving ${root} at ${url}`);
 
-const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-const page = await ctx.newPage();
+let browser;
+try {
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("response", response => {
+    if (response.status() >= 400) errors.push(response.url());
+  });
+  page.on("requestfailed", request => errors.push(request.url()));
 
-const consoleErrors = [];
-const pageErrors   = [];
-const reqFailures  = [];
-page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
-page.on("pageerror", (e) => pageErrors.push(`${e.name}: ${e.message}`));
-page.on("requestfailed", (req) => {
-  reqFailures.push(`${req.method()} ${req.url()} — ${req.failure()?.errorText}`);
-});
+  await page.goto(url);
+  const play = page.locator("#play");
+  const waitForPlayback = () => page.waitForFunction(() =>
+    document.querySelector("#play").getAttribute("aria-pressed") === "true" &&
+    document.querySelector("#msgs .pos") &&
+    Number(document.querySelector("#n-ok").textContent) > 0);
+  await waitForPlayback();
+  const start = Number(await page.textContent("#n-bytes"));
+  await page.waitForFunction(n => Number(document.querySelector("#n-bytes").textContent) > n, start);
+  await play.click();
+  assert.equal(await play.getAttribute("aria-pressed"), "false");
+  await page.click("#reset");
+  assert.equal(await page.textContent("#n-frames"), "0");
+  assert.equal(await page.locator("#msgs li").count(), 0);
 
-await page.goto(url, { waitUntil: "networkidle" });
-await page.waitForTimeout(3000);  // let autoplay render a few position frames
+  for (const profile of ["waypoints", "hover"]) {
+    await page.selectOption("#trajectory", `stream_${profile}.bin`);
+    await waitForPlayback();
+  }
 
-const nOk     = parseInt(await page.locator("#n-ok").textContent(),     10);
-const nBytes  = parseInt(await page.locator("#n-bytes").textContent(),  10);
-const nFrames = parseInt(await page.locator("#n-frames").textContent(), 10);
-const nMsgLis = await page.locator("#msgs li").count();
-
-await browser.close();
-server.close();
-
-const fails = [];
-if (consoleErrors.length) fails.push(`${consoleErrors.length} console error(s)`);
-if (pageErrors.length)    fails.push(`${pageErrors.length} uncaught page error(s)`);
-if (reqFailures.length)   fails.push(`${reqFailures.length} failed request(s)`);
-if (!(nOk > 0))           fails.push(`CRC-ok counter did not advance (nOk=${nOk})`);
-if (!(nFrames > 0))       fails.push(`frames counter did not advance (nFrames=${nFrames})`);
-if (!(nMsgLis > 0))       fails.push(`messages pane empty (0 <li>)`);
-
-if (fails.length) {
-  console.error("\n✗ browser smoke failed");
-  for (const f of fails) console.error(`  - ${f}`);
-  for (const e of consoleErrors) console.error(`    console: ${e}`);
-  for (const e of pageErrors)    console.error(`    page:    ${e}`);
-  for (const e of reqFailures)   console.error(`    req:     ${e}`);
-  process.exit(1);
+  await page.setInputFiles("#local-file", { name: "empty.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(0) });
+  await page.getByText("The stream is empty.").waitFor();
+  assert.ok(await play.isDisabled());
+  await page.setInputFiles("#local-file", path.join(root, "stream_figure8.bin"));
+  await waitForPlayback();
+  assert.equal(await page.textContent("#status"), "stream_figure8.bin");
+  assert.deepEqual(errors, []);
+  console.log("Playback, controls, profiles, and local file recovery passed");
+} finally {
+  await browser?.close();
+  server.close();
 }
-console.log(`✓ nOk=${nOk}  nBytes=${nBytes}  nFrames=${nFrames}  msgs=${nMsgLis}  (no console / page / request errors)`);
