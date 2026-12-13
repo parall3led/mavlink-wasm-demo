@@ -91,3 +91,27 @@ python3 -m http.server 8080
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+
+## Telemetry diagnostics
+
+The browser now includes an optional diagnostics panel alongside the original
+trajectory replay:
+
+- **Read-only Web Serial:** connect to a MAVLink telemetry UART from a
+  supported Chromium browser on HTTPS or localhost. The page requests a port
+  only after a user click and never sends bytes to the vehicle.
+- **Frame inspector:** inspect source IDs, sequence, message ID, payload length,
+  decoded fields for HEARTBEAT / PING / LOCAL_POSITION_NED, and raw payload hex.
+- **Fault injection:** replay a bundled stream while deterministically flipping
+  bits and/or dropping bytes, then compare valid frames recovered against a
+  clean baseline.
+
+The diagnostics panel uses a separate instance of the same WASM parser, so
+live input and fault tests do not disturb the animated demo replay. The parser
+currently validates the four message IDs listed in `src/mavlink_v2.hpp`;
+it is not a full generated MAVLink dialect parser. Unknown message IDs use no
+CRC_EXTRA in this minimal implementation and therefore should not be treated
+as independently validated MAVLink traffic. Signed frames are not supported.
+Web Serial is receive-only; UDP input requires a local bridge and is not
+implemented in this browser-only build.
