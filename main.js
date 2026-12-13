@@ -12,17 +12,18 @@ const MSG_IDS = {
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  play:    $("play"),
-  reset:   $("reset"),
-  speed:   $("speed"),
-  nFrames: $("n-frames"),
-  nBytes:  $("n-bytes"),
-  nOk:     $("n-ok"),
-  nFail:   $("n-fail"),
-  bytes:   $("bytes"),
-  msgs:    $("msgs"),
-  xy:      $("xy"),
-  alt:     $("alt"),
+  play:       $("play"),
+  reset:      $("reset"),
+  speed:      $("speed"),
+  trajectory: $("trajectory"),
+  nFrames:    $("n-frames"),
+  nBytes:     $("n-bytes"),
+  nOk:        $("n-ok"),
+  nFail:      $("n-fail"),
+  bytes:      $("bytes"),
+  msgs:       $("msgs"),
+  xy:         $("xy"),
+  alt:        $("alt"),
 };
 
 const ctxXY  = el.xy.getContext("2d");
@@ -39,15 +40,18 @@ const state = {
 };
 
 async function init() {
-  // 1. Load WASM
   state.Module = await createMavlinkModule();
-
-  // 2. Fetch the pre-recorded stream
-  const r = await fetch("stream.bin");
-  if (!r.ok) throw new Error("fetch stream.bin: " + r.status);
-  state.stream = new Uint8Array(await r.arrayBuffer());
-
+  await loadStream(el.trajectory.value);
   el.play.disabled = false;
+  el.play.textContent = "▶  Play";
+}
+
+async function loadStream(name) {
+  const r = await fetch(name);
+  if (!r.ok) throw new Error(`fetch ${name}: ${r.status}`);
+  state.stream = new Uint8Array(await r.arrayBuffer());
+  reset();
+  state.running = false;
   el.play.textContent = "▶  Play";
 }
 
@@ -246,6 +250,11 @@ el.play.addEventListener("click", () => {
 });
 
 el.reset.addEventListener("click", () => { reset(); state.running = false; el.play.textContent = "▶  Play"; });
+
+el.trajectory.addEventListener("change", async () => {
+  try { await loadStream(el.trajectory.value); }
+  catch (err) { console.error(err); }
+});
 
 el.play.disabled = true;
 init().catch((err) => {

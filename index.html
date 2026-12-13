@@ -25,6 +25,13 @@
   <section class="controls">
     <button id="play">▶  Play</button>
     <button id="reset">↻  Reset</button>
+    <label>Trajectory
+      <select id="trajectory">
+        <option value="stream_figure8.bin"   selected>figure-8 (aggressive)</option>
+        <option value="stream_waypoints.bin">indoor waypoints (VIO-like)</option>
+        <option value="stream_hover.bin">hover &amp; translate (static init)</option>
+      </select>
+    </label>
     <label>Speed
       <select id="speed">
         <option value="1">1×</option>
@@ -66,11 +73,13 @@
   </main>
 
   <footer>
-    Built with <code>emscripten</code>. Trajectory is a Bernoulli lemniscate
-    rendered 50 Hz into <code>LOCAL_POSITION_NED</code> frames, interleaved
+    Built with <code>emscripten</code>. Three motion profiles ship as
+    pre-recorded <code>LOCAL_POSITION_NED</code> streams at 50 Hz, interleaved
     with 1 Hz heartbeats and 2 Hz pings. If the parser rejects any frame the
-    "CRC fail" counter ticks up — it doesn't, because the generator uses the
-    same header.
+    "CRC fail" counter ticks up — it doesn't, because every stream was
+    generated with the <em>same</em> <code>mavlink_v2.hpp</code> the parser
+    uses. To replay an actual VIO run instead, feed a TUM-format trajectory
+    through <code>src/tum_to_mavlink</code> — see README.
   </footer>
 
   <script src="mavlink_wasm.js"></script>

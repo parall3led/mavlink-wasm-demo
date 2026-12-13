@@ -18,26 +18,34 @@ EMFLAGS  ?= -std=c++17 -O3 -Isrc \
             -sENVIRONMENT=web,node \
             --no-entry
 
-WASM_OUT   := mavlink_wasm.js
-STREAM     := stream.bin
-GEN_BIN    := build/gen_stream
+WASM_OUT := mavlink_wasm.js
+STREAMS  := stream_figure8.bin stream_waypoints.bin stream_hover.bin
+GEN_BIN  := build/gen_stream
+TUM_BIN  := build/tum_to_mavlink
 
-.PHONY: all clean wasm stream
-all: wasm stream
+.PHONY: all clean wasm streams tools test
+all: wasm streams tools
 
 wasm: $(WASM_OUT)
+streams: $(STREAMS)
+tools: $(TUM_BIN)
 
 $(WASM_OUT): src/mavlink_wasm.cpp src/mavlink_v2.hpp
 	$(EMCC) $(EMFLAGS) src/mavlink_wasm.cpp -o $(WASM_OUT)
 
-stream: $(STREAM)
-
-$(STREAM): $(GEN_BIN)
-	./$(GEN_BIN) $(STREAM)
+stream_%.bin: $(GEN_BIN)
+	./$(GEN_BIN) --profile $* --out $@
 
 $(GEN_BIN): src/gen_stream.cpp src/mavlink_v2.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ src/gen_stream.cpp
 
+$(TUM_BIN): src/tum_to_mavlink.cpp src/mavlink_v2.hpp
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -o $@ src/tum_to_mavlink.cpp
+
+test: wasm streams
+	node tests/smoke.mjs
+
 clean:
-	rm -rf build $(WASM_OUT) mavlink_wasm.wasm $(STREAM)
+	rm -rf build $(WASM_OUT) mavlink_wasm.wasm $(STREAMS)
