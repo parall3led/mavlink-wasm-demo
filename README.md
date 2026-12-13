@@ -1,5 +1,6 @@
 # mavlink-wasm-demo
 
+[![CI](https://github.com/parall3led/mavlink-wasm-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/parall3led/mavlink-wasm-demo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [![demo screenshot — figure-8 trail with live altitude plot, hex byte ticker, and parsed-message log](docs/screenshot.png)](https://parall3led.github.io/mavlink-wasm-demo/)
