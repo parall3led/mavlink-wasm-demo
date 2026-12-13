@@ -16,9 +16,10 @@
     <p class="sub">
       Same <code>mavlink_v2.hpp</code> that runs on an
       <a href="https://github.com/parall3led/mavlink-arduino-unoq" target="_blank" rel="noopener">STM32U585&nbsp;firmware</a>,
-      compiled to WebAssembly. A pre-recorded 40&nbsp;s stream of a drone flying
-      a figure-8 streams in; the parser validates every CRC, extracts
-      position, and renders the trajectory below. 1.6&nbsp;KB WASM.
+      compiled to WebAssembly. Pre-recorded MAVLink v2 streams play through
+      the parser in real time — pick a motion profile below, each is 50&nbsp;Hz
+      position + 1&nbsp;Hz heartbeats + 2&nbsp;Hz pings, every byte CRC-checked.
+      1.6&nbsp;KB WASM.
     </p>
   </header>
 

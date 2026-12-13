@@ -257,7 +257,14 @@ el.trajectory.addEventListener("change", async () => {
 });
 
 el.play.disabled = true;
-init().catch((err) => {
+init().then(() => {
+  // Autoplay on load — the demo landing page should animate itself. Users who
+  // want to pause can still hit the button.
+  state.running = true;
+  el.play.textContent = "❚❚  Pause";
+  state.startedAt = performance.now();
+  requestAnimationFrame(feedChunk);
+}).catch((err) => {
   el.play.disabled = true;
   el.play.textContent = "load error";
   console.error(err);
