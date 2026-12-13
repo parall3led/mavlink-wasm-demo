@@ -115,6 +115,41 @@
     </div>
   </main>
 
+
+  <section class="diagnostics" aria-labelledby="diag-title">
+    <div class="diag-heading">
+      <div><h2 id="diag-title">Telemetry diagnostics</h2><p>Inspect decoded frames, connect a read-only serial stream, or stress the parser with damaged bytes.</p></div>
+      <span id="diag-support" class="diag-status">WASM parser · ready</span>
+    </div>
+    <div class="diag-grid">
+      <section class="diag-card" aria-labelledby="serial-title">
+        <h3 id="serial-title">Live serial input</h3>
+        <p class="diag-note">Web Serial · secure context · Chromium-based browsers</p>
+        <div class="diag-actions"><button id="serial-connect" type="button">Connect serial</button><button id="serial-disconnect" type="button" disabled>Disconnect</button></div>
+        <div id="serial-state" class="diag-state" role="status">Not connected. This tool only reads telemetry; it never transmits commands.</div>
+        <label class="diag-label" for="serial-baud">Baud rate</label>
+        <select id="serial-baud"><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
+      </section>
+      <section class="diag-card" aria-labelledby="fault-title">
+        <h3 id="fault-title">Fault injection</h3>
+        <p class="diag-note">Replay a bundled stream with deterministic byte corruption and loss.</p>
+        <label class="diag-label" for="fault-every">Flip one bit every N bytes</label>
+        <input id="fault-every" type="number" min="0" max="100000" step="1" value="257">
+        <label class="diag-label" for="drop-every">Drop one byte every N bytes (0 = off)</label>
+        <input id="drop-every" type="number" min="0" max="100000" step="1" value="0">
+        <button id="fault-run" type="button">Run damaged-stream test</button>
+        <div id="fault-result" class="diag-state" role="status">No test run yet.</div>
+      </section>
+    </div>
+    <section class="diag-card inspector" aria-labelledby="inspect-title">
+      <div class="inspector-head"><h3 id="inspect-title">Latest decoded frame</h3><span id="inspect-count">0 frames inspected</span></div>
+      <dl id="frame-meta" class="frame-meta"><div><dt>Message</dt><dd>Waiting for a frame</dd></div></dl>
+      <div class="payload-head">Payload bytes <span id="payload-length">0 B</span></div>
+      <pre id="payload-hex" class="payload-hex">—</pre>
+      <div class="diag-note">Field decoding is provided for HEARTBEAT, PING and LOCAL_POSITION_NED. Other supported frames remain available as raw payload.</div>
+    </section>
+  </section>
+
   <section class="xref" aria-label="Related repos">
     <h2>In the same stack</h2>
     <ul>
@@ -148,6 +183,7 @@
   <script src="mavlink_wasm.js"></script>
   <script src="replay.js"></script>
   <script src="main.js"></script>
+  <script src="diagnostics.js"></script>
   <script type="module" src="workbench.mjs"></script>
 </body>
 </html>

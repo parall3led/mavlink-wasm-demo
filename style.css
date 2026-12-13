@@ -289,3 +289,28 @@ footer code { font-size: 0.86em; }
 #comparison:not([hidden]) + button { margin-top: .6rem; }
 .plot-key { margin-left: .75rem; color: var(--dim); font-size: .85rem; }
 #download-report[hidden] + .plot-key { display: none; }
+
+/* Telemetry diagnostics */
+.diagnostics { margin-top: 1.2rem; }
+.diag-heading, .inspector-head, .payload-head { display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.diag-heading h2 { margin:0; font-size:1.05rem; }
+.diag-heading p, .diag-note { color:var(--dim); font-size:.82rem; line-height:1.5; margin:.35rem 0 .8rem; }
+.diag-status, .diag-state { color:var(--dim); font: .78rem var(--mono); }
+.diag-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1rem; }
+.diag-card { background:var(--bg-2); border:1px solid var(--frame); border-radius:10px; padding:1rem; min-width:0; }
+.diag-card h3 { margin:0; font-size:.9rem; }
+.diag-actions { display:flex; gap:.5rem; margin:.65rem 0; }
+.diag-card button, .diag-card select, .diag-card input { background:var(--frame); color:var(--fg); border:1px solid #2a3340; border-radius:6px; padding:.45rem .65rem; font:inherit; }
+.diag-card button { cursor:pointer; }
+.diag-card button:hover:not(:disabled) { border-color:var(--accent); }
+.diag-card button:disabled { opacity:.45; cursor:not-allowed; }
+.diag-card input, .diag-card select { width:100%; margin:.2rem 0 .55rem; }
+.diag-label { display:block; color:var(--dim); font-size:.78rem; }
+.diag-state { min-height:2.5em; line-height:1.5; overflow-wrap:anywhere; }
+.frame-meta { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.55rem; margin:.8rem 0; }
+.frame-meta div { background:var(--bg); border-radius:6px; padding:.55rem; min-width:0; }
+.frame-meta dt { color:var(--dim-2); font: .68rem var(--mono); text-transform:uppercase; }
+.frame-meta dd { margin:.25rem 0 0; color:var(--fg); font:.8rem var(--mono); overflow-wrap:anywhere; }
+.payload-head { color:var(--dim); font-size:.75rem; margin:.8rem 0 .4rem; }
+.payload-hex { background:var(--bg); color:var(--accent); border-radius:6px; padding:.75rem; margin:0; max-height:110px; overflow:auto; white-space:pre-wrap; word-break:break-all; font:.76rem var(--mono); }
+@media(max-width:760px) { .diag-grid { grid-template-columns:1fr; } .frame-meta { grid-template-columns:repeat(2,minmax(0,1fr)); } }
