@@ -44,7 +44,7 @@ $(TUM_BIN): src/tum_to_mavlink.cpp src/mavlink_v2.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ src/tum_to_mavlink.cpp
 
-test: all
+test: all lab-test
 	node --test tests/replay.mjs tests/evaluation.mjs
 	node tests/smoke.mjs
 	node tests/trajectory.mjs
@@ -60,3 +60,12 @@ docker-test:
 docker-preview:
 	docker build --target preview -t mavlink-wasm:preview .
 	docker run --rm -p 127.0.0.1:8080:80 mavlink-wasm:preview
+
+.PHONY: lab-test lab-offline
+lab-offline:
+	node tools/offline.mjs
+
+lab-test: lab-offline
+	$(CXX) $(CXXFLAGS) tests/csv_adapter.cpp -o build/csv_adapter
+	node tests/adapter.mjs
+	node --test tests/lab.mjs

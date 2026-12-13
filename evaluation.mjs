@@ -56,7 +56,9 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
     const gap = b[0] - a[0];
     if (t !== a[0] && t !== b[0] && gap > maxGap + 1e-6) continue;
     const fraction = (t - a[0]) / gap;
-    pairs.push([t, xyz, [1, 2, 3].map(k => a[k] + fraction * (b[k] - a[k]))]);
+    const reference = t === b[0] ? b.slice(1) :
+      [1, 2, 3].map(k => a[k] + fraction * (b[k] - a[k]));
+    pairs.push([t, xyz, reference]);
   }
   if (pairs.length < 2) throw new Error("Insufficient overlap. Check clock offset and reference gaps.");
 

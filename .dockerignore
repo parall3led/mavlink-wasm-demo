@@ -19,3 +19,10 @@
 !stream_hover.bin
 !evaluation.mjs
 !workbench.mjs
+!trajectory-lab/
+!trajectory-lab/*
+!adapters/
+!adapters/*.hpp
+!tests/csv_adapter.cpp
+!tools/
+!tools/offline.mjs

@@ -21,6 +21,13 @@ plots a rolling trail of up to 6,000 positions and counts CRC-valid frames.
 Playback uses a byte budget of 2,000 bytes per second at 1×. The displayed
 rates measure playback throughput, so they change with the speed control.
 
+## Trajectory Lab
+
+[Open the lab source and integration guide](trajectory-lab/README.md).
+Explore clock offset, noise, dropped measurements, drift and alignment with
+a built-in path or local CSV and TUM recordings. Use `make lab-offline` to
+create a standalone HTML file. ROS 2 and C++ adapters are included.
+
 ## Replay an actual VIO run
 
 The streams above are synthetic. To swap in output from a real

@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -97,6 +97,37 @@ try {
   await page.click("#evaluation button");
   await page.getByText(/Insufficient overlap/).waitFor();
   assert.ok(await page.isHidden("#download-report"));
+  await page.goto(url + "trajectory-lab/index.html");
+  await page.waitForSelector("#stats #rmse:not(:empty)");
+  const preset = name => page.locator(".effect button").filter({hasText: name}).click();
+  await preset("Dropped samples");
+  assert.equal(await page.textContent("#rmse"), "0.000 m");
+  assert.notEqual(await page.textContent("#kept"), "100.0%");
+  await preset("Yaw misalignment");
+  assert.ok(parseFloat(await page.textContent("#rmse")) > 0);
+  await page.selectOption("#alignment", "yaw");
+  assert.equal(await page.textContent("#rmse"), "0.000 m");
+  await page.click("#play");
+  await page.waitForSelector('[aria-label="Pause"]');
+  await page.click("#play");
+  await page.selectOption("#plane", "XZ");
+  await page.click("#load");
+  await page.setInputFiles("#ref", {
+    name: "sample.csv", mimeType: "text/csv",
+    buffer: Buffer.from("timestamp,x,y,z\n0,0,0,0\n0.05,1,0,0\n0.1,2,0,0\n"),
+  });
+  await page.click("#files .primary");
+  await page.getByText("sample.csv").waitFor();
+  const exported = page.waitForEvent("download");
+  await page.click("#export");
+  const lab = JSON.parse(await readFile(await (await exported).path(), "utf8"));
+  assert.equal(lab.model, "trajectory-lab/1");
+  assert.equal(lab.matched, 3);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(pathToFileURL(path.join(root, "build/trajectory-lab.html")).href);
+  await page.waitForSelector("#rmse:not(:empty)");
+  await preset("Sensor noise");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log("Playback, controls, profiles, and local file recovery passed");
 } finally {

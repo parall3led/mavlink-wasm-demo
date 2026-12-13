@@ -39,6 +39,7 @@ jobs:
 
       - name: Check shipped assets and replay math
         run: |
+          make lab-test
           node --test tests/replay.mjs tests/evaluation.mjs
           npm run test:smoke
 
@@ -65,6 +66,8 @@ jobs:
           name: pages-bundle
           path: |
             index.html
+            trajectory-lab/
+            build/trajectory-lab.html
             style.css
             replay.js
             evaluation.mjs
