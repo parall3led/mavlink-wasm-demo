@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MAVLink v2 parser · WASM demo</title>
+  <meta name="description" content="A C++17 MAVLink v2 parser compiled to WebAssembly. Byte-for-byte the same code that runs on an STM32U585 firmware — now streaming in your browser.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="row">
+      <h1>MAVLink v2 parser · live in your browser</h1>
+      <a class="src" href="https://github.com/parall3led/mavlink-wasm-demo" target="_blank" rel="noopener">source ↗</a>
+    </div>
+    <p class="sub">
+      Same <code>mavlink_v2.hpp</code> that runs on an
+      <a href="https://github.com/parall3led/mavlink-arduino-unoq" target="_blank" rel="noopener">STM32U585&nbsp;firmware</a>,
+      compiled to WebAssembly. A pre-recorded 40&nbsp;s stream of a drone flying
+      a figure-8 streams in; the parser validates every CRC, extracts
+      position, and renders the trajectory below. 1.6&nbsp;KB WASM.
+    </p>
+  </header>
+
+  <section class="controls">
+    <button id="play">▶  Play</button>
+    <button id="reset">↻  Reset</button>
+    <label>Speed
+      <select id="speed">
+        <option value="1">1×</option>
+        <option value="2" selected>2×</option>
+        <option value="5">5×</option>
+        <option value="10">10×</option>
+      </select>
+    </label>
+    <div class="counters">
+      <span>frames&nbsp;<b id="n-frames">0</b></span>
+      <span>bytes&nbsp;<b id="n-bytes">0</b></span>
+      <span>CRC&nbsp;ok&nbsp;<b id="n-ok">0</b></span>
+      <span>CRC&nbsp;fail&nbsp;<b id="n-fail">0</b></span>
+    </div>
+  </section>
+
+  <main>
+    <div class="grid">
+      <figure class="plot">
+        <figcaption>Position · top-down (NED, meters)</figcaption>
+        <canvas id="xy" width="560" height="420"></canvas>
+      </figure>
+
+      <figure class="plot">
+        <figcaption>Altitude · meters above start</figcaption>
+        <canvas id="alt" width="560" height="200"></canvas>
+      </figure>
+
+      <figure class="pane">
+        <figcaption>Byte stream · hex</figcaption>
+        <pre id="bytes" aria-live="off"></pre>
+      </figure>
+
+      <figure class="pane">
+        <figcaption>Parsed messages</figcaption>
+        <ul id="msgs"></ul>
+      </figure>
+    </div>
+  </main>
+
+  <footer>
+    Built with <code>emscripten</code>. Trajectory is a Bernoulli lemniscate
+    rendered 50 Hz into <code>LOCAL_POSITION_NED</code> frames, interleaved
+    with 1 Hz heartbeats and 2 Hz pings. If the parser rejects any frame the
+    "CRC fail" counter ticks up — it doesn't, because the generator uses the
+    same header.
+  </footer>
+
+  <script src="mavlink_wasm.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
