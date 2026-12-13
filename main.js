@@ -53,36 +53,61 @@ const state = {
   pos:    0,             // current byte index
   running: false,
   path:   [],            // {x, y, z, t_ms, perfT}
-  startedAt: 0,
+  frames: 0,
+  clock: new ReplayClock(),
+  loadId: 0,
   arrivalsByMsgId: {},   // id -> circular array of performance.now() arrivals
   frameAnim: 0,          // pulse phase in [0, 2π)
 };
 
 // --- WASM / stream loading ---------------------------------------------------
 
-async function init() {
-  state.Module = await createMavlinkModule();
-  await loadStream(el.trajectory.value);
-  el.play.disabled = false;
-  el.play.textContent = "▶  Play";
+const fileInput = $("local-file");
+const statusLine = $("status");
+const maxBytes = 32 * 1024 * 1024;
+
+function setPlaying(running) {
+  state.running = running;
+  state.clock.reset(performance.now());
+  el.play.textContent = running ? "❚❚  Pause" : "▶  Play";
+  el.play.setAttribute("aria-pressed", String(running));
 }
 
-async function loadStream(name) {
-  const r = await fetch(name);
-  if (!r.ok) throw new Error(`fetch ${name}: ${r.status}`);
-  state.stream = new Uint8Array(await r.arrayBuffer());
-  reset();
-  state.running = false;
-  el.play.textContent = "▶  Play";
-  // Pre-roll ~15% so first paint shows a trail already underway.
-  const prerollBytes = Math.min(state.stream.length, Math.floor(state.stream.length * 0.15));
-  for (let i = 0; i < prerollBytes; i++) {
-    const b = state.stream[i];
-    if (state.Module.ccall("mv_feed", "number", ["number"], [b])) handleLanded();
+async function loadStream(file = null) {
+  const id = ++state.loadId;
+  setPlaying(false);
+  el.play.disabled = el.reset.disabled = true;
+  statusLine.textContent = "Loading…";
+  try {
+    let buffer;
+    if (file) {
+      if (!/\.bin$/i.test(file.name) || file.size > maxBytes) {
+        throw new Error("Choose a MAVLink .bin file up to 32 MiB.");
+      }
+      buffer = await file.arrayBuffer();
+    } else {
+      const response = await fetch(el.trajectory.value);
+      if (!response.ok) throw new Error("Stream unavailable. Choose another trajectory.");
+      buffer = await response.arrayBuffer();
+    }
+    if (id !== state.loadId) return;
+    if (!buffer.byteLength) throw new Error("The stream is empty.");
+    state.stream = new Uint8Array(buffer);
+    reset();
+    if (file) el.trajectory.selectedIndex = -1;
+    // Bound initial work even for long recordings. Pre-roll is excluded from rates.
+    consume(Math.min(12288, Math.floor(buffer.byteLength * 0.15)));
+    state.arrivalsByMsgId = {};
+    statusLine.textContent = file ? file.name : "Sample replay";
+    el.play.disabled = el.reset.disabled = false;
+    setPlaying(true);
+  } catch (error) {
+    if (id !== state.loadId) return;
+    state.stream = null;
+    reset();
+    el.trajectory.selectedIndex = -1;
+    statusLine.textContent = error.message;
   }
-  state.pos = prerollBytes;
-  el.nBytes.textContent = prerollBytes;
-  renderByteTicker(prerollBytes);
 }
 
 function reset() {
@@ -96,45 +121,28 @@ function reset() {
   el.bytes.textContent   = "";
   el.msgs.innerHTML      = "";
   updateRates();
-  state.startedAt = performance.now();
+  state.frames = 0;
 }
 
 // --- Byte feed loop ----------------------------------------------------------
 
-// Wall-clock paced consumption: streams were recorded at known rates; we
-// consume enough bytes to catch up to `speed × elapsed` since the last tick,
-// with a hardCap so a 10× pass or a backgrounded tab can't freeze on resume.
-const HARD_CAP_BYTES = 4096;
-let lastFeedAt = 0;
-
-function feedChunk() {
-  if (!state.running) return;
-  const now = performance.now();
-  const dt = Math.min(now - (lastFeedAt || now), 100);  // clamp if we were hidden
-  lastFeedAt = now;
-  const speed = parseInt(el.speed.value, 10);
-
-  // Reference stream rate ≈ 50 Hz position + 1 Hz heartbeat + 2 Hz ping ≈
-  // 50 × 36 B + 1 × 17 B + 2 × 23 B ≈ 1.86 KB/s. Use 2000 B/s as the 1× budget.
-  const targetBytesPerSec = 2000 * speed;
-  const want = Math.min(HARD_CAP_BYTES, Math.ceil(targetBytesPerSec * dt / 1000));
-
-  let consumed = 0;
-  while (state.pos < state.stream.length && consumed < want) {
-    const b = state.stream[state.pos++];
-    consumed++;
-    const landed = state.Module.ccall("mv_feed", "number", ["number"], [b]);
-    if (landed) handleLanded();
+function consume(count) {
+  const end = Math.min(state.stream.length, state.pos + count);
+  while (state.pos < end) {
+    if (state.Module._mv_feed(state.stream[state.pos++])) handleLanded();
   }
   el.nBytes.textContent = state.pos;
-  if (consumed > 0) renderByteTicker(consumed);
-  if (state.pos >= state.stream.length) {
-    state.running = false;
-    el.play.textContent = "▶  Play";
-    el.play.setAttribute("aria-pressed", "false");
-    return;
+  el.msgs.scrollTop = el.msgs.scrollHeight;
+  renderByteTicker();
+}
+
+function feedChunk(now) {
+  const count = state.clock.take(now, Number(el.speed.value) * 2000);
+  if (count) consume(count);
+  if (state.pos === state.stream.length) {
+    setPlaying(false);
+    if (!state.frames) statusLine.textContent = "No valid MAVLink frames found.";
   }
-  requestAnimationFrame(feedChunk);
 }
 
 function handleLanded() {
@@ -146,7 +154,7 @@ function handleLanded() {
   const plen   = Module.ccall("mv_payload_len","number", [], []);
   const pptr   = Module.ccall("mv_payload_ptr","number", [], []);
 
-  const nOk = (parseInt(el.nOk.textContent, 10) || 0) + 1;
+  const nOk = ++state.frames;
   el.nOk.textContent = nOk;
   el.nFrames.textContent = nOk;
 
@@ -163,7 +171,6 @@ function handleLanded() {
                    `sys=${sysid}  comp=${compid}  len=${plen}`;
   el.msgs.appendChild(line);
   if (el.msgs.children.length > 100) el.msgs.firstChild.remove();
-  el.msgs.scrollTop = el.msgs.scrollHeight;
 
   if (msgid === 32 && plen >= 28) {
     const dv = new DataView(Module.HEAPU8.buffer, pptr, plen);
@@ -171,6 +178,8 @@ function handleLanded() {
     const x    = dv.getFloat32(4,  true);
     const y    = dv.getFloat32(8,  true);
     const z    = dv.getFloat32(12, true);
+    if (![x, y, z].every(Number.isFinite)) return;
+    if (state.path.length >= 6000) state.path.splice(0, 500);
     state.path.push({ x, y, z, t_ms, perfT: now });
   }
 }
@@ -202,7 +211,7 @@ let lastRateRefresh = 0;
 
 // --- Byte ticker -------------------------------------------------------------
 
-function renderByteTicker(nJustConsumed) {
+function renderByteTicker() {
   const end = state.pos;
   const start = Math.max(0, end - 96);
   let out = "";
@@ -244,21 +253,7 @@ function drawXY() {
     return;
   }
 
-  // Autoscale to the trail extent with margin
-  const pad = 24;
-  let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
-  for (const p of state.path) {
-    if (p.x < minx) minx = p.x; if (p.x > maxx) maxx = p.x;
-    if (p.y < miny) miny = p.y; if (p.y > maxy) maxy = p.y;
-  }
-  const dx = Math.max(1, maxx - minx), dy = Math.max(1, maxy - miny);
-  const sx = (w - pad * 2) / dx, sy = (h - pad * 2) / dy;
-  const s = Math.min(sx, sy);
-  const offX = (w - s * dx) / 2 - s * minx;
-  const offY = (h - s * dy) / 2 - s * miny;
-  // NED convention: x north → up in display. We map x to vertical and y to
-  // horizontal, with +x up (so the plot reads like a compass top-down).
-  const proj = (p) => ({ px: p.y * s + offX, py: h - (p.x * s + offY) });
+  const proj = fitTrack(state.path, w, h);
 
   // Trail — brighter close to head, dimmer behind. Two passes: a blurred
   // "glow" layer underneath, then the crisp line.
@@ -402,6 +397,7 @@ function drawAlt() {
 // --- Animation loop (independent of the byte feed) --------------------------
 
 function animate() {
+  if (state.running) feedChunk(performance.now());
   state.frameAnim = (state.frameAnim + 0.08) % (Math.PI * 2);
   drawXY();
   drawAlt();
@@ -416,24 +412,32 @@ function animate() {
 // --- Controls + keyboard ----------------------------------------------------
 
 function togglePlay() {
-  if (state.pos >= (state.stream?.length || 0)) reset();
-  state.running = !state.running;
-  el.play.textContent = state.running ? "❚❚  Pause" : "▶  Play";
-  state.startedAt = performance.now();
-  if (state.running) requestAnimationFrame(feedChunk);
+  if (el.play.disabled) return;
+  if (state.pos === state.stream.length) reset();
+  setPlaying(!state.running);
 }
 
 el.play.addEventListener("click", togglePlay);
-el.reset.addEventListener("click", () => { reset(); state.running = false; el.play.textContent = "▶  Play"; });
-el.trajectory.addEventListener("change", async () => {
-  try { await loadStream(el.trajectory.value); }
-  catch (err) { console.error(err); }
+el.reset.addEventListener("click", () => {
+  setPlaying(false);
+  reset();
+});
+el.trajectory.addEventListener("change", () => loadStream());
+$("open").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => {
+  if (fileInput.files.length) loadStream(fileInput.files[0]);
+  fileInput.value = "";
+});
+window.addEventListener("dragover", event => event.preventDefault());
+window.addEventListener("drop", event => {
+  event.preventDefault();
+  if (state.Module && event.dataTransfer.files.length) loadStream(event.dataTransfer.files[0]);
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.target.matches("input, textarea, select")) return;
-  if (e.key === " " || e.code === "Space") { e.preventDefault(); togglePlay(); }
-  else if (e.key === "r" || e.key === "R") { reset(); state.running = false; el.play.textContent = "▶  Play"; }
+  if (!state.Module || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, textarea, select")) return;
+  if (e.key === " " && !e.target.matches("button")) { e.preventDefault(); togglePlay(); }
+  else if (e.key === "r" || e.key === "R") el.reset.click();
   else if (e.key === "1" || e.key === "2" || e.key === "3") {
     const i = parseInt(e.key, 10) - 1;
     if (i >= 0 && i < el.trajectory.options.length) {
@@ -452,15 +456,13 @@ function sizeCanvases() {
 sizeCanvases();
 window.addEventListener("resize", sizeCanvases);
 
-el.play.disabled = true;
+el.play.disabled = el.reset.disabled = el.trajectory.disabled = $("open").disabled = true;
 requestAnimationFrame(animate);
-init().then(() => {
-  state.running = true;
-  el.play.textContent = "❚❚  Pause";
-  state.startedAt = performance.now();
-  requestAnimationFrame(feedChunk);
-}).catch((err) => {
-  el.play.disabled = true;
-  el.play.textContent = "load error";
-  console.error(err);
+createMavlinkModule().then(module => {
+  state.Module = module;
+  el.trajectory.disabled = $("open").disabled = false;
+  return loadStream();
+}).catch(error => {
+  statusLine.textContent = "Unable to start the WASM parser. Reload to retry.";
+  console.error(error);
 });

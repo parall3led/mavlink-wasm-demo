@@ -1,14 +1,5 @@
-// smoke.mjs — Node smoke test for the WASM parser against every shipped stream.
-//
-// Loads the same mavlink_wasm.js/.wasm that the browser serves and feeds each
-// stream_<profile>.bin through it, asserting:
-//   - zero CRC failures (the stream is self-generated; every frame should
-//     round-trip — if this ever fails something in the shared header broke),
-//   - heartbeat / ping / position frame counts are plausible for the known
-//     duration of each profile.
-//
-// Run: node tests/smoke.mjs
-
+// Run the same parser against the Pages assets and a clean Emscripten build.
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,41 +9,33 @@ const require = createRequire(import.meta.url);
 const here    = path.dirname(fileURLToPath(import.meta.url));
 const root    = path.resolve(here, "..");
 
-const createMavlinkModule = require(path.join(root, "mavlink_wasm.js"));
+const glue = require(path.join(root, "mavlink_wasm.js"));
+const createModule = [glue, glue.default, glue.createMavlinkModule]
+  .find(candidate => typeof candidate === "function");
+assert.ok(createModule, "Expected a modularized Emscripten factory");
 
-// Expected approximate frame counts per profile (duration × rate, generous).
-const EXPECT = {
-  figure8:   { minHb: 30, minPing: 60, minPos: 1800 },   // 40 s
-  waypoints: { minHb: 50, minPing: 100, minPos: 2800 },  // 60 s
-  hover:     { minHb: 20, minPing: 40, minPos: 1100 },   // 25 s
-};
+const wasm = await createModule();
+assert.ok(wasm.HEAPU8 instanceof Uint8Array, "Viewer needs access to decoded positions");
+const counts = { figure8: [40, 79, 2000], waypoints: [60, 119, 3000], hover: [25, 49, 1251] };
 
-let allOk = true;
-
-for (const profile of Object.keys(EXPECT)) {
-  const streamPath = path.join(root, `stream_${profile}.bin`);
-  if (!fs.existsSync(streamPath)) {
-    console.error(`FAIL: missing ${streamPath}`);
-    allOk = false;
-    continue;
+for (const [profile, expected] of Object.entries(counts)) {
+  const stream = fs.readFileSync(path.join(root, `stream_${profile}.bin`));
+  wasm._mv_reset();
+  const frames = { 0: 0, 4: 0, 32: 0 };
+  let firstEnd = 0;
+  for (const [index, byte] of stream.entries()) {
+    if (!wasm._mv_feed(byte)) continue;
+    firstEnd ||= index + 1;
+    const id = wasm._mv_msgid();
+    assert.ok(Object.hasOwn(frames, id), `Unexpected message ${id}`);
+    frames[id]++;
   }
-  const Module = await createMavlinkModule();
-  const stream = new Uint8Array(fs.readFileSync(streamPath));
-
-  let frames = 0, hb = 0, ping = 0, pos = 0;
-  for (const b of stream) {
-    const landed = Module.ccall("mv_feed", "number", ["number"], [b]);
-    if (!landed) continue;
-    frames++;
-    const id = Module.ccall("mv_msgid", "number", [], []);
-    if (id === 0)  hb++;
-    if (id === 4)  ping++;
-    if (id === 32) pos++;
-  }
-  const exp = EXPECT[profile];
-  const ok = hb >= exp.minHb && ping >= exp.minPing && pos >= exp.minPos;
-  console.log(`${profile.padEnd(10)} bytes=${stream.length.toString().padStart(7)}  frames=${String(frames).padStart(4)}  hb=${hb}  ping=${ping}  pos=${pos}  ${ok ? "ok" : "FAIL"}`);
-  if (!ok) allOk = false;
+  assert.deepEqual(Object.values(frames), expected, profile);
+  const first = stream.subarray(0, firstEnd);
+  const damaged = Buffer.from(first);
+  damaged[damaged.length - 1] ^= 1;
+  wasm._mv_reset();
+  assert.equal(damaged.some(byte => wasm._mv_feed(byte)), false, "Bad CRC accepted");
+  assert.equal(first.findIndex(byte => wasm._mv_feed(byte)), firstEnd - 1, "Parser failed to recover");
+  console.log(profile, frames);
 }
-
-process.exit(allOk ? 0 : 1);

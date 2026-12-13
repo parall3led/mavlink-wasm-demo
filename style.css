@@ -263,6 +263,32 @@ footer {
 }
 footer code { font-size: 0.86em; }
 
+.replay-info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  color: var(--dim);
+  font-size: 0.85rem;
+}
+#status { color: var(--fg); overflow-wrap: anywhere; }
+.grid > *, .controls select { min-width: 0; }
+.controls label { max-width: 100%; }
+.controls button:disabled { opacity: 0.55; cursor: wait; }
+
+.evaluation { margin: 1rem 0; padding: 1rem; background: var(--bg-2); border: 1px solid var(--frame); border-radius: 10px; }
+.evaluation summary { cursor: pointer; font-weight: 600; }
+.evaluation p, .evaluation label { color: var(--dim); font-size: .9rem; }
+.evaluation form { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: end; }
+.evaluation label { display: grid; min-width: 0; gap: .4rem; }
+.evaluation :is(input, select, button) { min-width: 0; padding: .55rem; color: var(--fg); background: var(--bg); border: 1px solid var(--frame); border-radius: 6px; }
+.evaluation button { cursor: pointer; color: var(--accent); }
+#metrics:not(:empty) { display: block; margin: 1rem 0; font: .9rem/1.7 var(--mono); }
+#comparison { width: 100%; background: var(--bg); }
+#comparison:not([hidden]) + button { margin-top: .6rem; }
+.plot-key { margin-left: .75rem; color: var(--dim); font-size: .85rem; }
+#download-report[hidden] + .plot-key { display: none; }
 
 /* Telemetry diagnostics */
 .diagnostics { margin-top: 1.2rem; }

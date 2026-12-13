@@ -2,14 +2,22 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/wasm-replay-ci']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: wasm-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -21,7 +29,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Tooling versions
         run: |
@@ -29,21 +37,21 @@ jobs:
           c++ --version | head -1
           node --version
 
-      - name: Build (WASM + streams + tum_to_mavlink)
-        run: make all
+      - name: Check shipped assets and replay math
+        run: |
+          make lab-test
+          node --test tests/replay.mjs tests/evaluation.mjs
+          npm run test:smoke
 
       - name: Verify served assets exist with non-zero size
         run: |
-          for f in mavlink_wasm.js mavlink_wasm.wasm stream_figure8.bin stream_waypoints.bin stream_hover.bin index.html main.js style.css; do
+          for f in mavlink_wasm.js mavlink_wasm.wasm stream_figure8.bin stream_waypoints.bin stream_hover.bin index.html replay.js evaluation.mjs workbench.mjs main.js style.css; do
             test -s "$f" || { echo "missing or empty: $f"; exit 1; }
             printf '%-24s %s bytes\n' "$f" "$(stat -c%s "$f")"
           done
 
-      - name: Smoke test — feed all three streams through WASM parser
-        run: make test
-
       - name: Install JS dependencies (playwright)
-        run: npm install --no-fund --no-audit
+        run: npm ci --no-fund --no-audit
 
       - name: Install playwright browser
         run: npx playwright install --with-deps chromium
@@ -58,10 +66,22 @@ jobs:
           name: pages-bundle
           path: |
             index.html
+            trajectory-lab/
+            build/trajectory-lab.html
             style.css
+            replay.js
+            evaluation.mjs
+            workbench.mjs
             main.js
             mavlink_wasm.js
             mavlink_wasm.wasm
             stream_*.bin
             docs/screenshot.png
           retention-days: 7
+
+      - name: Rebuild from source and repeat parser and browser checks
+        run: |
+          make clean
+          make all
+          make test
+          npm run test:browser

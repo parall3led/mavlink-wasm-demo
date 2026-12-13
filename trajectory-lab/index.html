@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trajectory Lab · Position error workbench</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header><div class="bar">
+  <h1><svg viewBox="0 0 44 40" aria-hidden="true"><path d="M3 32 17 6l10 19 6-10 8 17H3Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><circle cx="17" cy="6" r="5" fill="#ff6844"/></svg>Trajectory Lab</h1>
+  <span class="tag">VIO / POSITION ANALYSIS</span>
+  <div class="actions"><button id="load">↑ &nbsp; Import</button><button id="export">↓ &nbsp; Export JSON</button></div>
+</div></header>
+<main>
+  <div class="source"><div><i></i><strong id="name">Figure eight</strong> <span id="meta"></span></div><button class="plain" id="restore" hidden>Use demo</button></div>
+  <div class="workspace">
+    <aside>
+      <div class="row"><h2>Experiments</h2><button id="reset" class="plain">↺ Reset</button></div>
+      <p class="sub">Choose a preset or combine effects.</p>
+      <div id="controls"></div>
+      <label class="fit">Fit to reference
+        <select id="alignment"><option value="none">No alignment</option><option value="origin">Match first position</option><option value="yaw">Fit yaw + translation</option></select>
+      </label>
+      <div id="note"></div>
+    </aside>
+    <section class="results">
+      <div id="stats">
+        <div>3D RMSE<b id="rmse"></b></div><div>95th percentile<b id="p95"></b></div>
+        <div>Retained<b id="kept"></b></div><div>Matched<b id="matched"></b></div>
+      </div>
+      <div id="error" role="alert" hidden></div>
+      <div id="plots">
+        <div class="row plothead"><h2>Trajectory</h2><div class="legend"><span>Reference</span><span>Estimate</span></div>
+        <select id="plane" aria-label="Projection"><option>XY</option><option>XZ</option><option>YZ</option></select></div>
+        <div class="chart"><canvas id="path" aria-label="Projected reference and estimated trajectories"></canvas></div>
+        <div class="row errorhead"><h3>Position error <small> / m</small></h3><span id="at"></span></div>
+        <canvas id="trace" aria-label="Absolute position error by elapsed time"></canvas>
+        <div id="transport"><button id="play" aria-label="Play" title="Play or pause">▶</button>
+          <input id="seek" aria-label="Replay time" type="range" min="0" max="1" step="any" value="0.71">
+          <output id="time"></output>
+          <select id="speed" aria-label="Replay speed"><option value=".25">¼×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option></select>
+        </div>
+      </div>
+    </section>
+  </div>
+  <details><summary>Method &amp; assumptions</summary>
+    <p>Offsets shift estimate timestamps before matching. Reference positions are linearly interpolated only across gaps up to 100 ms. Exact matches are retained. Use synchronized clocks with the same time origin, axis directions and physical origin.</p>
+    <p>Noise is independent Gaussian position noise per axis. Loss removes samples independently. Drift adds a constant X velocity. Yaw rotates about the first position. Noise and loss use separate deterministic sequences. These perturbations act on estimated positions. They do not rerun a sensor fusion filter.</p>
+    <p>3D RMSE and nearest-rank P95 use matched samples after the selected fit. Fitting never changes scale. Retained is the share surviving simulated loss. Matched counts usable pairs out of all original estimates. Compare coverage along with errors. Projected paths break at gaps over 100 ms. The chart may decimate long runs. Metrics use all matches.</p>
+    <p>JSON includes source positions, experiment settings, fit, timing and per-pair errors. It may contain private location data. Processing stays on this device.</p>
+  </details>
+</main>
+<dialog id="importer">
+  <form id="files"><div class="row"><h2>Import trajectories</h2><button type="button" id="close" class="plain" aria-label="Close">✕</button></div>
+  <p>Use TUM poses or CSV with <code>timestamp,x,y,z</code> columns. Seconds and metres, strictly increasing time, up to 50,000 poses per file.</p>
+  <label>Reference<input type="file" id="ref" accept=".csv,.tum,.txt" required></label>
+  <label>Estimate (optional)<input type="file" id="est" accept=".csv,.tum,.txt"></label>
+  <p>With one file, the lab makes a simulated estimate from your reference. Importing two files starts with no perturbations.</p>
+  <div id="problem" role="alert"></div><button class="primary">Load recording</button></form>
+</dialog>
+<script type="module" src="lab.mjs"></script>
+</body></html>

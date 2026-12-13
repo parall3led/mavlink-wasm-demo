@@ -7,12 +7,14 @@
   <meta name="description" content="A C++17 MAVLink v2 parser compiled to WebAssembly. Byte-for-byte the same code that runs on STM32U585 firmware and decodes real OpenVINS trajectories — now streaming in your browser.">
   <meta property="og:title" content="MAVLink v2 parser · live in your browser">
   <meta property="og:description" content="Same C++ header. Same bytes. Firmware → tests → VIO replay → browser.">
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
     <div class="row">
       <h1>MAVLink v2 parser · live in your browser</h1>
+      <a class="src" href="trajectory-lab/index.html">Trajectory Lab ↗</a>
       <a class="src" href="https://github.com/parall3led/mavlink-wasm-demo" target="_blank" rel="noopener">source ↗</a>
     </div>
     <p class="lede">
@@ -50,13 +52,35 @@
         <option value="10">10×</option>
       </select>
     </label>
-    <div class="counters" role="status">
+    <button id="open">Open .bin</button>
+    <input id="local-file" type="file" accept=".bin" hidden>
+    <div class="counters">
       <span class="counter"><span class="k">frames</span><b id="n-frames">0</b></span>
       <span class="counter"><span class="k">bytes</span><b id="n-bytes">0</b></span>
       <span class="counter"><span class="k">CRC ok</span><b id="n-ok">0</b></span>
     </div>
   </section>
 
+  <div class="replay-info">
+    <span id="status" role="status">Starting parser…</span>
+    <span>Drop a .bin file here · Processed locally</span>
+  </div>
+  <details class="evaluation">
+    <summary>Compare a trajectory with ground truth</summary>
+    <p>Use positions in metres with the same vertical axis. Add the clock offset to estimate times to match reference time. For converted .bin files, enter the original first TUM timestamp if the reference uses that clock.</p>
+    <form id="evaluation">
+      <label>Estimate · TUM or MAVLink<input type="file" name="estimate" accept=".bin,.tum,.txt" required></label>
+      <label>Ground truth · TUM<input type="file" name="truth" accept=".tum,.txt" required></label>
+      <label>Clock offset (s)<input name="offset" type="number" step="any" value="0" required></label>
+      <label>Max interpolation gap (s)<input name="gap" type="number" step="any" min="0.000001" value="0.1" required></label>
+      <label>Alignment<select name="alignment"><option value="none">None</option><option value="origin">First position</option><option value="yaw">Yaw + translation</option></select></label>
+      <button type="submit">Evaluate</button>
+    </form>
+    <output id="metrics" role="status"></output>
+    <canvas id="comparison" width="1200" height="400" hidden aria-label="Top view with X up and Y right. Blue reference and green estimate."></canvas>
+    <button id="download-report" hidden>Download JSON report</button>
+    <span class="plot-key">Blue · reference &nbsp; Green · estimate &nbsp; X up, Y right</span>
+  </details>
   <main>
     <div class="grid">
       <figure class="plot plot-xy">
@@ -65,7 +89,7 @@
       </figure>
 
       <figure class="plot plot-alt">
-        <figcaption>Altitude · meters above start</figcaption>
+        <figcaption>Altitude · −Z in meters</figcaption>
         <canvas id="alt" width="560" height="200" aria-label="Altitude plot"></canvas>
       </figure>
 
@@ -76,7 +100,7 @@
           <li class="rate-row rate-pos"><span class="rate-name">LOCAL_POSITION_NED</span><span class="rate-hz" data-id="32">— Hz</span></li>
           <li class="rate-row rate-ping"><span class="rate-name">PING</span><span class="rate-hz" data-id="4">— Hz</span></li>
         </ul>
-        <div class="rate-hint">Target: 1 · 50 · 2 Hz. Measured over a rolling 1 s window.</div>
+        <div class="rate-hint">Frames received in the last second at the selected speed.</div>
       </figure>
 
       <figure class="pane pane-bytes">
@@ -86,7 +110,7 @@
 
       <figure class="pane pane-msgs">
         <figcaption>Parsed messages</figcaption>
-        <ul id="msgs" aria-live="polite" aria-atomic="false"></ul>
+        <ul id="msgs" aria-live="off"></ul>
       </figure>
     </div>
   </main>
@@ -151,13 +175,15 @@
   <footer>
     <p>
       To swap in a real VIO run: <code>./build/tum_to_mavlink run.tum stream.bin</code>
-      — the converter uses the same header, so the stream is guaranteed to decode.
+      then choose Open .bin.
       Keyboard: <kbd>Space</kbd> play/pause · <kbd>R</kbd> reset · <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> trajectory.
     </p>
   </footer>
 
   <script src="mavlink_wasm.js"></script>
+  <script src="replay.js"></script>
   <script src="main.js"></script>
   <script src="diagnostics.js"></script>
+  <script type="module" src="workbench.mjs"></script>
 </body>
 </html>
