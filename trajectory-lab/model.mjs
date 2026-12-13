@@ -59,11 +59,26 @@ export function simulate(source, options) {
   for (const [time, x, y, z] of source) {
     // Draw noise even for discarded samples so changing loss preserves shared observations.
     const sigma = noise / 100;
-    const dx = x - x0, dy = y - y0;
+    // Drift along the source-frame X axis first, then yaw-rotate the full
+    // displacement. Previously drift was added only to the output X channel,
+    // so its direction silently depended on yaw. Fast paths below preserve
+    // bit-exact source values when a given perturbation is off.
+    const bias = drift / 100 * (time - start);
+    let px, py;
+    if (!yaw && bias === 0) {
+      px = x; py = y;
+    } else if (!yaw) {
+      px = x + bias; py = y;
+    } else {
+      const dx = (x - x0) + bias;
+      const dy = y - y0;
+      px = x0 + dx * Math.cos(angle) - dy * Math.sin(angle);
+      py = y0 + dx * Math.sin(angle) + dy * Math.cos(angle);
+    }
     const point = [
       time + clock / 1000,
-      (yaw ? x0 + dx * Math.cos(angle) - dy * Math.sin(angle) : x) + drift / 100 * (time - start) + sigma * normal(),
-      (yaw ? y0 + dx * Math.sin(angle) + dy * Math.cos(angle) : y) + sigma * normal(),
+      px + sigma * normal(),
+      py + sigma * normal(),
       z + sigma * normal(),
     ];
     if (drop() >= loss / 100) points.push(point);

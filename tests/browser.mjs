@@ -19,6 +19,15 @@ const MIME = {
   ".svg":  "image/svg+xml",
 };
 
+// Listen on an ephemeral port first so `url` is bound before any request
+// handler closes over it — avoids a TDZ ReferenceError if a request arrives
+// during warm-up or a future refactor fires one synthetically.
+const prelim = createServer((_, res) => { res.statusCode = 503; res.end(); });
+await new Promise((r) => prelim.listen(0, "127.0.0.1", r));
+const { port } = prelim.address();
+const url = `http://127.0.0.1:${port}/`;
+prelim.close();
+
 const server = createServer(async (req, res) => {
   const urlPath = new URL(req.url, url).pathname;
   const file = path.join(root, urlPath === "/" ? "index.html" : urlPath);
@@ -32,9 +41,7 @@ const server = createServer(async (req, res) => {
     res.end("not found");
   }
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const { port } = server.address();
-const url = `http://127.0.0.1:${port}/`;
+await new Promise((r) => server.listen(port, "127.0.0.1", r));
 console.log(`serving ${root} at ${url}`);
 
 let browser;

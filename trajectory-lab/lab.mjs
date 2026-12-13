@@ -120,8 +120,11 @@ function trackLayer(samples) {
   const scale = Math.min((w-78)/Math.max(.01,x1-x0),(h-64)/Math.max(.01,y1-y0));
   const X = x => w/2 + (x-(x0+x1)/2)*scale;
   const Y = y => h/2 - (y-(y0+y1)/2)*scale;
+  // At extreme zoom the `.find` can return undefined → step=NaN → every
+  // subsequent grid-line and label math produces NaN and paints nothing.
+  // Fall back to 10*base so axis labels keep drawing at the outer edge.
   const base = 10 ** Math.floor(Math.log10(60/scale));
-  const step = [1,2,5,10].find(n=>n*base*scale>=60)*base;
+  const step = ([1,2,5,10].find(n=>n*base*scale>=60) || 10) * base;
   const label = n => String(Number(n.toPrecision(5)));
   for(let x=Math.ceil((x0-40/scale)/step)*step; X(x)<w; x+=step) {
     line(ctx,X(x),0,X(x),h,"#dce6e5");
