@@ -84,6 +84,18 @@ Served files are flat at repo root for GitHub Pages:
 | `mavlink_wasm.js` / `mavlink_wasm.wasm` | parser compiled to WASM (~1.6 KB `.wasm`) |
 | `src/tum_to_mavlink.cpp` | converter: TUM trajectory → MAVLink byte stream |
 
+## Docker on macOS
+
+Start your Docker runtime once with `colima start` if you use Colima.
+From this directory, run `make docker-test` to build the native TUM converter
+and test the checked-in WASM bundle with Node and Chromium. The container
+uses its own Linux dependencies. It does not need a camera or a host Node
+installation. The Emscripten rebuild remains a separate CI check.
+
+Run `make docker-preview` and open http://127.0.0.1:8080. Stop the preview
+with Ctrl-C. Rebuild after editing the source. The preview image contains
+only static site assets.
+
 ## Local preview
 
 ```bash

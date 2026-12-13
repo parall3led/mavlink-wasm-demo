@@ -51,3 +51,12 @@ test: all
 
 clean:
 	rm -rf build $(WASM_OUT) mavlink_wasm.wasm $(STREAMS)
+
+.PHONY: docker-test docker-preview
+docker-test:
+	docker build --target checks -t mavlink-wasm:checks .
+	docker run --rm --shm-size=1g mavlink-wasm:checks
+
+docker-preview:
+	docker build --target preview -t mavlink-wasm:preview .
+	docker run --rm -p 127.0.0.1:8080:80 mavlink-wasm:preview
