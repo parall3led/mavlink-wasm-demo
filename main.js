@@ -53,6 +53,18 @@ async function loadStream(name) {
   reset();
   state.running = false;
   el.play.textContent = "▶  Play";
+  // Pre-roll ~15% of the stream so the first paint isn't empty — the
+  // animation then picks up from the partial trail already on screen.
+  const prerollBytes = Math.min(state.stream.length, Math.floor(state.stream.length * 0.15));
+  for (let i = 0; i < prerollBytes; i++) {
+    const b = state.stream[i];
+    if (state.Module.ccall("mv_feed", "number", ["number"], [b])) handleLanded();
+  }
+  state.pos = prerollBytes;
+  el.nBytes.textContent = prerollBytes;
+  drawXY();
+  drawAlt();
+  renderByteTicker(prerollBytes);
 }
 
 function reset() {
