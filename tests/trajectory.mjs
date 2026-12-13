@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { decodePositions, evaluate } from "../evaluation.mjs";
 import createModule from "../mavlink_wasm.js";
 
 const converter = fileURLToPath(new URL("../build/tum_to_mavlink", import.meta.url));
@@ -21,6 +22,11 @@ try {
     positions.push([payload.getUint32(0, true), ...[4, 8, 12, 16, 20, 24].map(i => payload.getFloat32(i, true))]);
   }
   assert.deepEqual(positions, [[0, 3, -2, 0, 0, 0, 0], [250, 4, -2, 1, 4, 0, 4]]);
+  const decoded = decodePositions(readFileSync(output), wasm);
+  const reference = [[10, 3, -2, 0], [10.25, 4, -2, 1]];
+  const report = evaluate(decoded, reference, {offset: 10});
+  assert.equal(report.coverage, 1);
+  assert.equal(report.rmse, 0);
   console.log("TUM to WASM positions and velocities passed");
 } finally {
   rmSync(dir, { recursive: true, force: true });

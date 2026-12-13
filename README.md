@@ -111,3 +111,13 @@ CI exercises the checked-in Pages assets before rebuilding them from scratch and
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Evaluate a recording
+
+Open **Compare a trajectory with ground truth** on localhost or HTTPS.
+Select the estimate (.tum or a converted .bin) and independent reference (.tum).
+The evaluation uses the full recording independently of playback. Download
+the JSON report for input SHA-256 hashes, alignment, coverage and sample errors.
+
+See [the experiment protocol](docs/experiment.md) for clock conventions,
+alignment, reproducibility checks and limitations.

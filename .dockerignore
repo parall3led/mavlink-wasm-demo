@@ -17,3 +17,5 @@
 !stream_figure8.bin
 !stream_waypoints.bin
 !stream_hover.bin
+!evaluation.mjs
+!workbench.mjs

@@ -45,7 +45,7 @@ $(TUM_BIN): src/tum_to_mavlink.cpp src/mavlink_v2.hpp
 	$(CXX) $(CXXFLAGS) -o $@ src/tum_to_mavlink.cpp
 
 test: all
-	node --test tests/replay.mjs
+	node --test tests/replay.mjs tests/evaluation.mjs
 	node tests/smoke.mjs
 	node tests/trajectory.mjs
 

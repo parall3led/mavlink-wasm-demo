@@ -78,6 +78,25 @@ try {
   await page.setInputFiles("#local-file", path.join(root, "stream_figure8.bin"));
   await waitForPlayback();
   assert.equal(await page.textContent("#status"), "stream_figure8.bin");
+  await page.click(".evaluation summary");
+  const reference = Buffer.from("0 0 0 0 0 0 0 1\n1 1 0 0 0 0 0 1\n");
+  for (const name of ["estimate", "truth"]) {
+    await page.setInputFiles(`input[name=${name}]`, {
+      name: name + ".tum", mimeType: "text/plain", buffer: reference,
+    });
+  }
+  await page.click("#evaluation button");
+  await page.waitForSelector("#comparison:visible");
+  assert.match(await page.textContent("#metrics"), /RMSE 0.0000 m.*2\/2 matched/);
+  const download = page.waitForEvent("download");
+  await page.click("#download-report");
+  const report = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  assert.equal(report.inputs.estimate.sha256, report.inputs.reference.sha256);
+  assert.equal(report.rmse, 0);
+  await page.fill("input[name=offset]", "10");
+  await page.click("#evaluation button");
+  await page.getByText(/Insufficient overlap/).waitFor();
+  assert.ok(await page.isHidden("#download-report"));
   assert.deepEqual(errors, []);
   console.log("Playback, controls, profiles, and local file recovery passed");
 } finally {

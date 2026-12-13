@@ -64,6 +64,22 @@
     <span id="status" role="status">Starting parser…</span>
     <span>Drop a .bin file here · Processed locally</span>
   </div>
+  <details class="evaluation">
+    <summary>Compare a trajectory with ground truth</summary>
+    <p>Use positions in metres with the same vertical axis. Add the clock offset to estimate times to match reference time. For converted .bin files, enter the original first TUM timestamp if the reference uses that clock.</p>
+    <form id="evaluation">
+      <label>Estimate · TUM or MAVLink<input type="file" name="estimate" accept=".bin,.tum,.txt" required></label>
+      <label>Ground truth · TUM<input type="file" name="truth" accept=".tum,.txt" required></label>
+      <label>Clock offset (s)<input name="offset" type="number" step="any" value="0" required></label>
+      <label>Max interpolation gap (s)<input name="gap" type="number" step="any" min="0.000001" value="0.1" required></label>
+      <label>Alignment<select name="alignment"><option value="none">None</option><option value="origin">First position</option><option value="yaw">Yaw + translation</option></select></label>
+      <button type="submit">Evaluate</button>
+    </form>
+    <output id="metrics" role="status"></output>
+    <canvas id="comparison" width="1200" height="400" hidden aria-label="Top view with X up and Y right. Blue reference and green estimate."></canvas>
+    <button id="download-report" hidden>Download JSON report</button>
+    <span class="plot-key">Blue · reference &nbsp; Green · estimate &nbsp; X up, Y right</span>
+  </details>
   <main>
     <div class="grid">
       <figure class="plot plot-xy">
@@ -131,5 +147,6 @@
   <script src="mavlink_wasm.js"></script>
   <script src="replay.js"></script>
   <script src="main.js"></script>
+  <script type="module" src="workbench.mjs"></script>
 </body>
 </html>
