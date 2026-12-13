@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MAVLink v2 parser · WASM demo</title>
-  <meta name="description" content="A C++17 MAVLink v2 parser compiled to WebAssembly. Byte-for-byte the same code that runs on an STM32U585 firmware — now streaming in your browser.">
+  <meta name="description" content="A C++17 MAVLink v2 parser compiled to WebAssembly. Byte-for-byte the same code that runs on STM32U585 firmware and decodes real OpenVINS trajectories — now streaming in your browser.">
+  <meta property="og:title" content="MAVLink v2 parser · live in your browser">
+  <meta property="og:description" content="Same C++ header. Same bytes. Firmware → tests → VIO replay → browser.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,24 +15,31 @@
       <h1>MAVLink v2 parser · live in your browser</h1>
       <a class="src" href="https://github.com/parall3led/mavlink-wasm-demo" target="_blank" rel="noopener">source ↗</a>
     </div>
-    <p class="sub">
-      Same <code>mavlink_v2.hpp</code> that runs on an
-      <a href="https://github.com/parall3led/mavlink-arduino-unoq" target="_blank" rel="noopener">STM32U585&nbsp;firmware</a>,
-      compiled to WebAssembly. Pre-recorded MAVLink v2 streams play through
-      the parser in real time — pick a motion profile below, each is 50&nbsp;Hz
-      position + 1&nbsp;Hz heartbeats + 2&nbsp;Hz pings, every byte CRC-checked.
-      1.6&nbsp;KB WASM.
+    <p class="lede">
+      One C++17 header, four targets. Right now you're reading a stream
+      through the same parser that runs on the STM32 firmware and
+      decodes <a href="https://github.com/parall3led/openvins-d455-macos" target="_blank" rel="noopener">OpenVINS</a>
+      TUM trajectories. 1.6&nbsp;KB of WASM.
     </p>
+    <div class="pipe" aria-label="Build pipeline">
+      <span class="pipe-node">mavlink_v2.hpp</span>
+      <span class="pipe-arrow">→</span>
+      <span class="pipe-node">emcc</span>
+      <span class="pipe-arrow">→</span>
+      <span class="pipe-node pipe-active">mavlink_wasm.wasm · 1.6 KB</span>
+      <span class="pipe-arrow">→</span>
+      <span class="pipe-node">browser</span>
+    </div>
   </header>
 
-  <section class="controls">
-    <button id="play">▶  Play</button>
-    <button id="reset">↻  Reset</button>
+  <section class="controls" aria-label="Playback controls">
+    <button id="play" title="Play / pause (Space)">▶  Play</button>
+    <button id="reset" title="Reset stream (R)">↻  Reset</button>
     <label>Trajectory
-      <select id="trajectory">
-        <option value="stream_figure8.bin"   selected>figure-8 (aggressive)</option>
-        <option value="stream_waypoints.bin">indoor waypoints (VIO-like)</option>
-        <option value="stream_hover.bin">hover &amp; translate (static init)</option>
+      <select id="trajectory" title="Switch trajectory (1 / 2 / 3)">
+        <option value="stream_figure8.bin"   selected>figure-8 · aggressive</option>
+        <option value="stream_waypoints.bin">indoor waypoints · VIO-like</option>
+        <option value="stream_hover.bin">hover + translate · static init</option>
       </select>
     </label>
     <label>Speed
@@ -41,46 +50,75 @@
         <option value="10">10×</option>
       </select>
     </label>
-    <div class="counters">
-      <span>frames&nbsp;<b id="n-frames">0</b></span>
-      <span>bytes&nbsp;<b id="n-bytes">0</b></span>
-      <span>CRC&nbsp;ok&nbsp;<b id="n-ok">0</b></span>
-      <span>CRC&nbsp;fail&nbsp;<b id="n-fail">0</b></span>
+    <div class="counters" role="status">
+      <span class="counter"><span class="k">frames</span><b id="n-frames">0</b></span>
+      <span class="counter"><span class="k">bytes</span><b id="n-bytes">0</b></span>
+      <span class="counter"><span class="k">CRC ok</span><b id="n-ok">0</b></span>
     </div>
   </section>
 
   <main>
     <div class="grid">
-      <figure class="plot">
+      <figure class="plot plot-xy">
         <figcaption>Position · top-down (NED, meters)</figcaption>
-        <canvas id="xy" width="560" height="420"></canvas>
+        <canvas id="xy" width="560" height="420" aria-label="Top-down position plot"></canvas>
       </figure>
 
-      <figure class="plot">
+      <figure class="plot plot-alt">
         <figcaption>Altitude · meters above start</figcaption>
-        <canvas id="alt" width="560" height="200"></canvas>
+        <canvas id="alt" width="560" height="200" aria-label="Altitude plot"></canvas>
       </figure>
 
-      <figure class="pane">
+      <figure class="pane pane-rate">
+        <figcaption>Message rates · live</figcaption>
+        <ul id="rates" class="rate-list">
+          <li class="rate-row rate-hb"><span class="rate-name">HEARTBEAT</span><span class="rate-hz" data-id="0">— Hz</span></li>
+          <li class="rate-row rate-pos"><span class="rate-name">LOCAL_POSITION_NED</span><span class="rate-hz" data-id="32">— Hz</span></li>
+          <li class="rate-row rate-ping"><span class="rate-name">PING</span><span class="rate-hz" data-id="4">— Hz</span></li>
+        </ul>
+        <div class="rate-hint">Target: 1 · 50 · 2 Hz. Measured over a rolling 1 s window.</div>
+      </figure>
+
+      <figure class="pane pane-bytes">
         <figcaption>Byte stream · hex</figcaption>
         <pre id="bytes" aria-live="off"></pre>
       </figure>
 
-      <figure class="pane">
+      <figure class="pane pane-msgs">
         <figcaption>Parsed messages</figcaption>
-        <ul id="msgs"></ul>
+        <ul id="msgs" aria-live="polite" aria-atomic="false"></ul>
       </figure>
     </div>
   </main>
 
+  <section class="xref" aria-label="Related repos">
+    <h2>In the same stack</h2>
+    <ul>
+      <li>
+        <a href="https://github.com/parall3led/mavlink-arduino-unoq" target="_blank" rel="noopener">mavlink-arduino-unoq</a>
+        <span class="xref-dim">— the firmware this parser also runs on (STM32U585, Zephyr).</span>
+      </li>
+      <li>
+        <a href="https://github.com/parall3led/openvins-d455-macos" target="_blank" rel="noopener">openvins-d455-macos</a>
+        <span class="xref-dim">— ROS-free OpenVINS pipeline that emits the TUM trajectories this demo can replay.</span>
+      </li>
+      <li>
+        <a href="https://github.com/parall3led/ovss-imu-cal" target="_blank" rel="noopener">ovss-imu-cal</a>
+        <span class="xref-dim">— Allan-deviation IMU noise identification from OVSS captures.</span>
+      </li>
+      <li>
+        <a href="https://github.com/parall3led/realsense-d455-selfcal" target="_blank" rel="noopener">realsense-d455-selfcal</a>
+        <span class="xref-dim">— factory self-calibration helpers for the reference rig.</span>
+      </li>
+    </ul>
+  </section>
+
   <footer>
-    Built with <code>emscripten</code>. Three motion profiles ship as
-    pre-recorded <code>LOCAL_POSITION_NED</code> streams at 50 Hz, interleaved
-    with 1 Hz heartbeats and 2 Hz pings. If the parser rejects any frame the
-    "CRC fail" counter ticks up — it doesn't, because every stream was
-    generated with the <em>same</em> <code>mavlink_v2.hpp</code> the parser
-    uses. To replay an actual VIO run instead, feed a TUM-format trajectory
-    through <code>src/tum_to_mavlink</code> — see README.
+    <p>
+      To swap in a real VIO run: <code>./build/tum_to_mavlink run.tum stream.bin</code>
+      — the converter uses the same header, so the stream is guaranteed to decode.
+      Keyboard: <kbd>Space</kbd> play/pause · <kbd>R</kbd> reset · <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> trajectory.
+    </p>
   </footer>
 
   <script src="mavlink_wasm.js"></script>
