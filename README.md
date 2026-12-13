@@ -2,6 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+[![demo screenshot — figure-8 trail with live altitude plot, hex byte ticker, and parsed-message log](docs/screenshot.png)](https://parall3led.github.io/mavlink-wasm-demo/)
+
 A C++17 MAVLink v2 parser, compiled to **WebAssembly**, decoding a live byte
 stream in your browser — the same `mavlink_v2.hpp` that runs on an
 [STM32U585 firmware](https://github.com/parall3led/mavlink-arduino-unoq) and
