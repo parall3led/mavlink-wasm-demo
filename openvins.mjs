@@ -156,6 +156,9 @@ export function summarizeResults(results) {
   const initialized = poses.length ? poses[0].t : null;
   return {
     poses, resets, initialized,
+    // The camera-IMU calibration as configured: the states before initialization
+    // carry the YAML values; online calibration may move them in the first update.
+    configured: results.states[0]?.calibration ?? null,
     zupt: spans(poses, s => s.zupt),
     // IMU only: fewer than three features in the update (just after start-up, standing still
     // without parallax, a covered lens, a blank wall, darkness). A covered lens still yields

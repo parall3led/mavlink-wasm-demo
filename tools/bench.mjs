@@ -120,10 +120,10 @@ const rotationAngle = (a, b) => {
 };
 
 // How far OpenVINS's online camera-IMU calibration moved from the YAML over a
-// run: the first initialized state carries the YAML values, the last the
-// converged ones.
-export function calibrationMove(poses) {
-  const first = poses?.[0]?.calibration?.[0], last = poses?.at(-1)?.calibration?.[0];
+// run: `configured` is the calibration of the first state in the stream (before
+// initialization, the YAML values), the last pose carries the converged one.
+export function calibrationMove(poses, configured = poses?.[0]?.calibration) {
+  const first = configured?.[0], last = poses?.at(-1)?.calibration?.[0];
   if (!first || !last) return null;
   return { rotation: rotationAngle(first.q, last.q), translation: Math.hypot(...last.p.map((v, k) => v - first.p[k])),
     time: last.td - first.td, initial: first, final: last };
@@ -189,7 +189,7 @@ export function scoreRun(track, { kind, length, imu = defaultImu, mark } = {}) {
       if (later.length && span[0] - later.at(-1)[1] < 0.2) later.at(-1)[1] = span[1];
       else later.push([...span]);
     }
-    score.calibration = calibrationMove(s.poses);
+    score.calibration = calibrationMove(s.poses, s.configured ?? undefined);
     Object.assign(score, { zupt: seconds(s.zupt), unaided: seconds(later), warnings: s.warnings.map(m => m.text),
       longestUnaided: later.reduce((best, span) => span[1] - span[0] > best[1] - best[0] ? span : best, [0, 0]) });
   }
