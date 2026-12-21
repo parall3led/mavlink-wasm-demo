@@ -37,6 +37,11 @@ jobs:
           c++ --version | head -1
           node --version
 
+      - name: Symbolic proofs
+        run: |
+          python3 -m pip install --quiet sympy==1.14.0
+          make proofs
+
       - name: Check shipped assets and replay math
         run: |
           make lab-test

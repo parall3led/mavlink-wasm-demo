@@ -67,6 +67,37 @@ static void expect(bool ok, const char* what) {
     failures += !ok;
 }
 
+// Largest gap between the analytic transition F and a central-difference
+// Jacobian of the exact discrete step, over all 15x15 entries. The error
+// state is perturbed with the filter's own ⊕ and ⊖, so this checks the
+// Jacobians, the error convention and the attitude sign together.
+static double jacobian_gap(double dt, bool corrupt = false) {
+    const Truth t = truth_at(7.3);
+    State x;
+    x.p = t.p;
+    x.v = t.v;
+    x.q = t.q;
+    x.bg = {0.002, -0.001, 0.003};
+    x.ba = {0.02, -0.03, 0.01};
+    // A brisk rotation and a lateral push make every block of F matter.
+    const Vec3 gyro = add(add(t.w, {0.6, -0.4, 0.9}), x.bg);
+    const Vec3 accel = add(add(unrotate(t.q, add(t.a, {0, 0, Filter::gravity})), {1.5, -0.8, 0.4}), x.ba);
+    Cov F = Filter::transition(x, gyro, accel, dt);
+    if (corrupt) F[3][7] = -F[3][7];  // negative control: one wrong sign in dv/dtheta
+    const State base = Filter::step(x, gyro, accel, dt);
+    const double eps = 1e-6;
+    double worst = 0;
+    for (size_t j = 0; j < 15; j++) {
+        std::array<double, 15> d{};
+        d[j] = eps;
+        const auto plus = Filter::difference(Filter::step(Filter::perturb(x, d), gyro, accel, dt), base);
+        d[j] = -eps;
+        const auto minus = Filter::difference(Filter::step(Filter::perturb(x, d), gyro, accel, dt), base);
+        for (size_t i = 0; i < 15; i++) worst = std::max(worst, std::abs((plus[i] - minus[i]) / (2 * eps) - F[i][j]));
+    }
+    return worst;
+}
+
 int main() {
     // Geometry checks.
     const Quat q = exp({0.3, -0.2, 0.5});
@@ -77,6 +108,16 @@ int main() {
     const Truth a = truth_at(3.0), b = truth_at(3.0 + 1e-5);
     const Vec3 dv = scale(sub(b.v, a.v), 1e5), dp = scale(sub(b.p, a.p), 1e5);
     expect(norm(sub(dv, a.a)) < 1e-3 && norm(sub(dp, a.v)) < 1e-3, "truth derivatives agree");
+
+    // F is first order in dt: the gap to the exact map must shrink as dt².
+    const double full = jacobian_gap(0.01), half = jacobian_gap(0.005), quarter = jacobian_gap(0.0025);
+    std::printf("  Jacobian gap %.2e at 10 ms, %.2e at 5 ms, %.2e at 2.5 ms (ratios %.2f, %.2f)\n",
+                full, half, quarter, full / half, half / quarter);
+    expect(full < 1e-3 && full / half > 3.6 && full / half < 4.4 && half / quarter > 3.6 && half / quarter < 4.4,
+           "analytic Jacobian matches the discrete step to first order (gap ~ dt²)");
+    const double wrong = jacobian_gap(0.01, true) / jacobian_gap(0.005, true);
+    std::printf("  with one flipped sign the gap ratio is %.2f\n", wrong);
+    expect(wrong > 1.8 && wrong < 2.2, "the check catches a sign error (gap ~ dt)");
 
     std::printf("40 runs, 40 s, fixes at 10 Hz:\n");
     const SimOptions steady;
