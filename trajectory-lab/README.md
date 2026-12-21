@@ -109,7 +109,9 @@ correlated in time, so the 95% figure is descriptive, not a hypothesis test.
 
 ## Scoring without motion capture
 
-Two numbers need no external ground truth.
+Two numbers need no external ground truth. The
+[bench protocol](../docs/no-mocap-protocol.md) turns them into a repeatable
+D455 and OpenVINS test with a taped mark and a tape measure.
 
 - **End-to-start gap.** Start and end a run on the same taped mark. The
   distance between the estimate's last and first positions is accumulated
