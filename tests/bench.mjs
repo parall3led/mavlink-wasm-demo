@@ -105,3 +105,31 @@ test("loop with a stop on a measured mark: scale from the out and back legs", ()
   // Without a stop there is no mark to find.
   assert.equal(scoreRun(track(t => [t, 0, 0], 20), { kind: "loop", mark: 10 }).mark, null);
 });
+
+test("online calibration: the JPL rotation, how far it moved and the Kalibr suggestion", async () => {
+  const { jplRotation, calibrationMove, suggestCalibration } = await import("../tools/bench.mjs");
+  // JPL q = [0, 0, sin(a/2), cos(a/2)] is the passive rotation [[c, s, 0], [-s, c, 0], [0, 0, 1]].
+  const a = 0.3, R = jplRotation([0, 0, Math.sin(a / 2), Math.cos(a / 2)]);
+  [[Math.cos(a), Math.sin(a), 0], [-Math.sin(a), Math.cos(a), 0], [0, 0, 1]].forEach((row, i) =>
+    row.forEach((v, j) => assert.ok(Math.abs(R[i][j] - v) < 1e-12)));
+  // The real replay's first initialized state carries the YAML's T_cam_imu (rs_d455).
+  const { readResults, summarizeResults } = await import("../openvins.mjs");
+  const { readFileSync } = await import("node:fs");
+  const poses = summarizeResults(readResults(readFileSync(new URL("fixtures/openvins_results.ovvr", import.meta.url)))).poses;
+  const yaml = [[0.9999654398038452, 0.007342326779113337, -0.003899927610975742],
+    [-0.0073452195116216765, 0.9999727585590525, -0.0007279355223411334],
+    [0.0038944766308488753, 0.0007565561891287445, 0.9999921303062861]];
+  jplRotation(poses[0].calibration[0].q).forEach((row, i) => row.forEach((v, j) => assert.ok(Math.abs(v - yaml[i][j]) < 1e-9, `${i},${j}`)));
+  // A run that converged 2 degrees about z, 3 cm along x and 10 ms later.
+  const turn = [0, 0, Math.sin(Math.PI / 180), Math.cos(Math.PI / 180)];
+  const calib = (q, p, td) => [{ q, p, td }];
+  const move = calibrationMove([{ calibration: calib([0, 0, 0, 1], [0, 0, 0], 0.0025) }, { calibration: calib(turn, [0.03, 0, 0], 0.0125) }]);
+  assert.ok(Math.abs(move.rotation - 2) < 1e-9 && Math.abs(move.translation - 0.03) < 1e-12 && Math.abs(move.time - 0.01) < 1e-12);
+  const runs = [1, 2, 3].map(k => ({ kind: "loop", score: { calibration: { ...move, final: { q: k === 2 ? turn.map(v => -v) : turn, p: [0.03 + 0.001 * (k - 2), 0, 0], td: 0.0125 } } } }));
+  const s = suggestCalibration(runs);
+  assert.equal(s.runs, 3);
+  assert.ok(Math.abs(s.T_cam_imu[0][1] - Math.sin(2 * Math.PI / 180)) < 1e-12, "a sign-flipped quaternion is the same rotation");
+  assert.ok(Math.abs(s.T_cam_imu[0][3] - 0.03) < 1e-12 && Math.abs(s.timeshift - 0.0125) < 1e-12);
+  assert.match(report(runs.map((r, i) => ({ ...r, stem: "loop20_" + "abc"[i], group: "loop20", score: { ...r.score, gap: 0.1, share: 0.005 } })), []),
+    /moved from the YAML by 2\.00°, 3\.0 cm and 10\.00 ms[^]*timeshift_cam_imu: 0\.012500/);
+});

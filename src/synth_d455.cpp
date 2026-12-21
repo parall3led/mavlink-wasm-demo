@@ -644,10 +644,12 @@ int run(int argc, char **argv) {
     std::fprintf(stderr,
                  "{\"route\":\"%s\",\"duration\":%.3f,\"length\":%.3f,\"mark\":%.6f,\"frames\":%ld,\"imu\":%ld,\"t0\":%.3f,"
                  "\"covered\":[%.3f,%.3f],\"td\":%.6f,\"rotation_error_deg\":%g,\"position_error_cm\":%g,"
-                 "\"time_error_ms\":%g,\"focal_error_pct\":%g}\n",
+                 "\"time_error_ms\":%g,\"focal_error_pct\":%g,\"T_cam_imu\":[%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,"
+                 "%.9f,%.9f,%.9f,%.9f]}\n",
                  o.route.c_str(), end, route.length(), route.mark(), k, i, o.t0, cover.first ? o.t0 + cover.first : 0,
                  cover.second ? o.t0 + cover.second : 0, c.td, o.rot_error_deg, o.pos_error_cm, o.td_error_ms,
-                 o.focal_error_pct);
+                 o.focal_error_pct, c.R_ci.m[0][0], c.R_ci.m[0][1], c.R_ci.m[0][2], c.t_ci.x, c.R_ci.m[1][0], c.R_ci.m[1][1],
+                 c.R_ci.m[1][2], c.t_ci.y, c.R_ci.m[2][0], c.R_ci.m[2][1], c.R_ci.m[2][2], c.t_ci.z);
     return 0;
 }
 

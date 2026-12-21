@@ -97,6 +97,50 @@ export function markScale(points, start, distance_) {
   return { at: (points[a][0] + points[b][0]) / 2 - points[0][0], out, back, scale: (out + back) / (2 * distance_) - 1 };
 }
 
+// OpenVINS JPL quaternion q_ItoC (x, y, z, w) to the rotation R_ItoC, which is
+// the rotation block of Kalibr's T_cam_imu.
+export function jplRotation([x, y, z, w]) {
+  const n = Math.hypot(x, y, z, w);
+  [x, y, z, w] = [x / n, y / n, z / n, w / n];
+  return [
+    [w*w + x*x - y*y - z*z, 2 * (x*y + w*z), 2 * (x*z - w*y)],
+    [2 * (x*y - w*z), w*w - x*x + y*y - z*z, 2 * (y*z + w*x)],
+    [2 * (x*z + w*y), 2 * (y*z - w*x), w*w - x*x - y*y + z*z],
+  ];
+}
+const rotationAngle = (a, b) => {
+  const [x1, y1, z1, w1] = a, [x2, y2, z2, w2] = b;
+  const d = w1*w2 + x1*x2 + y1*y2 + z1*z2;
+  const v = [w1*x2 - w2*x1 - (y1*z2 - z1*y2), w1*y2 - w2*y1 - (z1*x2 - x1*z2), w1*z2 - w2*z1 - (x1*y2 - y1*x2)];
+  return 2 * Math.atan2(Math.hypot(...v), Math.abs(d)) * 180 / Math.PI;
+};
+
+// How far OpenVINS's online camera-IMU calibration moved from the YAML over a
+// run: the first initialized state carries the YAML values, the last the
+// converged ones.
+export function calibrationMove(poses) {
+  const first = poses?.[0]?.calibration?.[0], last = poses?.at(-1)?.calibration?.[0];
+  if (!first || !last) return null;
+  return { rotation: rotationAngle(first.q, last.q), translation: Math.hypot(...last.p.map((v, k) => v - first.p[k])),
+    time: last.td - first.td, initial: first, final: last };
+}
+
+// The converged calibration across loop runs as Kalibr camchain-imucam values:
+// mean rotation (sign-aligned quaternions), median translation and time offset.
+export function suggestCalibration(runs) {
+  const moves = runs.filter(r => (r.kind === "loop" || r.kind === "outage") && r.score?.calibration).map(r => r.score.calibration);
+  if (!moves.length) return null;
+  const ref = moves[0].final.q, q = [0, 0, 0, 0];
+  for (const m of moves) {
+    const sign = m.final.q.reduce((s, v, k) => s + v * ref[k], 0) < 0 ? -1 : 1;
+    m.final.q.forEach((v, k) => { q[k] += sign * v; });
+  }
+  const R = jplRotation(q), p = [0, 1, 2].map(k => median(moves.map(m => m.final.p[k])));
+  const stat = key => ({ median: median(moves.map(m => m[key])), min: Math.min(...moves.map(m => m[key])), max: Math.max(...moves.map(m => m[key])) });
+  return { runs: moves.length, T_cam_imu: R.map((row, i) => [...row, p[i]]), timeshift: median(moves.map(m => m.final.td)),
+    rotation: stat("rotation"), translation: stat("translation"), time: stat("time") };
+}
+
 function path(points, from) {
   let sum = 0;
   for (let i = from + 1; i < points.length; i++) sum += distance(points[i], points[i - 1]);
@@ -123,6 +167,7 @@ export function scoreRun(track, { kind, length, imu = defaultImu, mark } = {}) {
       if (later.length && span[0] - later.at(-1)[1] < 0.2) later.at(-1)[1] = span[1];
       else later.push([...span]);
     }
+    score.calibration = calibrationMove(s.poses);
     Object.assign(score, { zupt: seconds(s.zupt), unaided: seconds(later), warnings: s.warnings.map(m => m.text),
       longestUnaided: later.reduce((best, span) => span[1] - span[0] > best[1] - best[0] ? span : best, [0, 0]) });
   }
@@ -186,6 +231,9 @@ export function report(runs, summary, { unit = "", calibration = "", config = ""
     if (s.resets) notes.push(`${s.resets} reset${s.resets > 1 ? "s" : ""}`);
     if (s.zupt) notes.push(`zero-velocity ${s.zupt.toFixed(1)} s`);
     if (s.unaided >= 0.1 && run.kind !== "outage") notes.push(`IMU only ${s.unaided.toFixed(1)} s`);
+    if (s.calibration && run.kind !== "still")
+      notes.push(`calibration moved ${s.calibration.rotation.toFixed(2)}°, ${(100 * s.calibration.translation).toFixed(1)} cm, ` +
+        `${(1000 * s.calibration.time).toFixed(2)} ms`);
     if (Number.isFinite(s.rmse)) notes.push(`truth RMSE ${s.rmse.toFixed(3)} m`);
     for (const w of s.warnings ?? []) notes.push(w);
     // Only loops return to their start: a line's gap is its length and a still run's
@@ -199,6 +247,16 @@ export function report(runs, summary, { unit = "", calibration = "", config = ""
     lines.push(`| ${g.group} | ${g.runs - g.failed}${g.failed ? ` of ${g.runs}` : ""} | ${spread(g.gap, m)} | ` +
       `${spread(g.kind === "loop" || g.kind === "outage" ? g.share : null, pct)} | ${spread(g.scale, pct)} | ${spread(g.drift, m)} | ${spread(g.rmse, m)} |`);
   lines.push("", "Median of the repeats, with the range in brackets. Gaps start from the first settled pose after the initialization shake.");
+  const cal = suggestCalibration(runs);
+  if (cal) {
+    const range = (st, f) => f(st.min) === f(st.max) ? f(st.median) : `${f(st.median)} (${f(st.min)} to ${f(st.max)})`;
+    lines.push("", `Online calibration over ${cal.runs} loop run${cal.runs > 1 ? "s" : ""} (camera 0) moved from the YAML by ` +
+      `${range(cal.rotation, v => v.toFixed(2) + "°")}, ${range(cal.translation, v => (100 * v).toFixed(1) + " cm")} and ` +
+      `${range(cal.time, v => (1000 * v).toFixed(2) + " ms")}. Where repeats agree, the YAML is off by about that much; ` +
+      "these are the converged values in Kalibr camchain-imucam form:", "", "```yaml", "  T_cam_imu:",
+      ...cal.T_cam_imu.map(r => `    - [${r.map(v => v.toFixed(9)).join(", ")}]`), "    - [0.0, 0.0, 0.0, 1.0]",
+      `  timeshift_cam_imu: ${cal.timeshift.toFixed(6)}`, "```");
+  }
   return lines.join("\n");
 }
 
