@@ -96,14 +96,30 @@ public:
     // Propagate with one IMU sample held over dt: body rate (rad/s) and
     // specific force (m/s²), both as measured.
     void propagate(Vec3 gyro, Vec3 accel, double dt) {
-        const Vec3 w = sub(gyro, x_.bg), a = sub(accel, x_.ba);
-        const Mat3 R = rotation(x_.q);
-        const Vec3 world = add(mat_vec(R, a), {0, 0, -gravity});
-        x_.p = add(x_.p, add(scale(x_.v, dt), scale(world, dt * dt / 2)));
-        x_.v = add(x_.v, scale(world, dt));
-        x_.q = normalized(mul(x_.q, exp(scale(w, dt))));
+        const Cov F = transition(x_, gyro, accel, dt);
+        x_ = step(x_, gyro, accel, dt);
+        P_ = multiply_transpose(multiply(F, P_), F);
+        add_process_noise(P_, noise_, dt);
+    }
 
-        // F = I + A dt for the error state, Solà eq. 269.
+    // Nominal state after holding one IMU sample over dt.
+    static State step(State x, Vec3 gyro, Vec3 accel, double dt) {
+        const Vec3 w = sub(gyro, x.bg), a = sub(accel, x.ba);
+        const Vec3 world = add(mat_vec(rotation(x.q), a), {0, 0, -gravity});
+        x.p = add(x.p, add(scale(x.v, dt), scale(world, dt * dt / 2)));
+        x.v = add(x.v, scale(world, dt));
+        x.q = normalized(mul(x.q, exp(scale(w, dt))));
+        return x;
+    }
+
+    // Error-state transition F = I + A dt, Solà eq. 269, for the error
+    // [dp dv dtheta dbg dba] with dtheta in the body frame. It drops the
+    // dt² terms of the position update, so it matches the exact discrete map
+    // to first order in dt; tests/eskf_test.cpp checks that the mismatch
+    // shrinks as dt².
+    static Cov transition(const State& x, Vec3 gyro, Vec3 accel, double dt) {
+        const Vec3 w = sub(gyro, x.bg), a = sub(accel, x.ba);
+        const Mat3 R = rotation(x.q);
         Cov F{};
         for (size_t i = 0; i < 15; i++) F[i][i] = 1;
         for (size_t i = 0; i < 3; i++) F[i][3 + i] = dt;               // dp/dv
@@ -118,51 +134,101 @@ public:
             for (size_t j = 0; j < 3; j++) F[6 + i][6 + j] = Rw[i][j];   // dtheta/dtheta
             F[6 + i][9 + i] = -dt;                                      // dtheta/dbg
         }
-        P_ = multiply_transpose(multiply(F, P_), F);
-        const double q[4] = {noise_.accel * noise_.accel * dt, noise_.gyro * noise_.gyro * dt,
-                             noise_.gyro_walk * noise_.gyro_walk * dt, noise_.accel_walk * noise_.accel_walk * dt};
+        return F;
+    }
+
+    // Discrete process noise for Kalibr continuous-time densities over dt.
+    static void add_process_noise(Cov& P, const Noise& n, double dt) {
+        const double q[4] = {n.accel * n.accel * dt, n.gyro * n.gyro * dt,
+                             n.gyro_walk * n.gyro_walk * dt, n.accel_walk * n.accel_walk * dt};
         for (size_t i = 0; i < 3; i++) {
-            P_[3 + i][3 + i] += q[0];
-            P_[6 + i][6 + i] += q[1];
-            P_[9 + i][9 + i] += q[2];
-            P_[12 + i][12 + i] += q[3];
+            P[3 + i][3 + i] += q[0];
+            P[6 + i][6 + i] += q[1];
+            P[9 + i][9 + i] += q[2];
+            P[12 + i][12 + i] += q[3];
         }
+    }
+
+    // Error-state difference b ⊖ a, the inverse of perturbing a by dx.
+    static std::array<double, 15> difference(const State& b, const State& a) {
+        const Vec3 dp = sub(b.p, a.p), dv = sub(b.v, a.v), dq = log(mul(conj(a.q), b.q)),
+                   dbg = sub(b.bg, a.bg), dba = sub(b.ba, a.ba);
+        return {dp[0], dp[1], dp[2], dv[0], dv[1], dv[2], dq[0], dq[1], dq[2],
+                dbg[0], dbg[1], dbg[2], dba[0], dba[1], dba[2]};
+    }
+    static State perturb(State x, const std::array<double, 15>& d) {
+        x.p = add(x.p, {d[0], d[1], d[2]});
+        x.v = add(x.v, {d[3], d[4], d[5]});
+        x.q = normalized(mul(x.q, exp({d[6], d[7], d[8]})));
+        x.bg = add(x.bg, {d[9], d[10], d[11]});
+        x.ba = add(x.ba, {d[12], d[13], d[14]});
+        return x;
+    }
+
+    static Cov multiply(const Cov& a, const Cov& b) {
+        Cov c{};
+        for (size_t i = 0; i < 15; i++)
+            for (size_t k = 0; k < 15; k++) {
+                const double v = a[i][k];
+                if (v == 0) continue;
+                for (size_t j = 0; j < 15; j++) c[i][j] += v * b[k][j];
+            }
+        return c;
+    }
+    // a · bᵀ
+    static Cov multiply_transpose(const Cov& a, const Cov& b) {
+        Cov c{};
+        for (size_t i = 0; i < 15; i++)
+            for (size_t j = 0; j < 15; j++) {
+                double s = 0;
+                for (size_t k = 0; k < 15; k++) s += a[i][k] * b[j][k];
+                c[i][j] = s;
+            }
+        return c;
     }
 
     // Fuse a world-frame position fix with independent per-axis noise sigma.
     // Returns the normalized innovation squared (3 degrees of freedom).
     double update_position(Vec3 z, double sigma) {
         const Vec3 r = sub(z, x_.p);
+        Mat3 Si;
+        const Mat<15, 3> K = gain(P_, sigma, Si);
+        std::array<double, 15> dx{};
+        for (size_t i = 0; i < 15; i++) dx[i] = K[i][0] * r[0] + K[i][1] * r[1] + K[i][2] * r[2];
+        joseph(P_, K, sigma);
+        x_ = perturb(x_, dx);
+        const Vec3 y = mat_vec(Si, r);
+        return r[0] * y[0] + r[1] * y[1] + r[2] * y[2];
+    }
+
+    // Kalman gain for a position fix, H = [I 0 0 0 0], R = sigma² I. Also
+    // returns the inverse innovation covariance.
+    static Mat<15, 3> gain(const Cov& P, double sigma, Mat3& Si) {
         Mat3 S{};
         for (size_t i = 0; i < 3; i++) {
-            for (size_t j = 0; j < 3; j++) S[i][j] = P_[i][j];
+            for (size_t j = 0; j < 3; j++) S[i][j] = P[i][j];
             S[i][i] += sigma * sigma;
         }
-        const Mat3 Si = inverse(S);
+        Si = inverse(S);
         Mat<15, 3> K{};
         for (size_t i = 0; i < 15; i++)
             for (size_t j = 0; j < 3; j++)
-                for (size_t k = 0; k < 3; k++) K[i][j] += P_[i][k] * Si[k][j];
-        std::array<double, 15> dx{};
-        for (size_t i = 0; i < 15; i++) dx[i] = K[i][0] * r[0] + K[i][1] * r[1] + K[i][2] * r[2];
-        // Joseph form keeps P symmetric and positive definite.
+                for (size_t k = 0; k < 3; k++) K[i][j] += P[i][k] * Si[k][j];
+        return K;
+    }
+
+    // Joseph-form covariance update, which keeps P symmetric and positive definite.
+    static void joseph(Cov& P, const Mat<15, 3>& K, double sigma) {
         Cov IKH{};
         for (size_t i = 0; i < 15; i++) {
             IKH[i][i] = 1;
             for (size_t j = 0; j < 3; j++) IKH[i][j] -= K[i][j];
         }
-        Cov next = multiply_transpose(multiply(IKH, P_), IKH);
+        Cov next = multiply_transpose(multiply(IKH, P), IKH);
         for (size_t i = 0; i < 15; i++)
             for (size_t j = 0; j < 15; j++)
                 for (size_t k = 0; k < 3; k++) next[i][j] += K[i][k] * K[j][k] * sigma * sigma;
-        P_ = next;
-        x_.p = add(x_.p, {dx[0], dx[1], dx[2]});
-        x_.v = add(x_.v, {dx[3], dx[4], dx[5]});
-        x_.q = normalized(mul(x_.q, exp({dx[6], dx[7], dx[8]})));
-        x_.bg = add(x_.bg, {dx[9], dx[10], dx[11]});
-        x_.ba = add(x_.ba, {dx[12], dx[13], dx[14]});
-        const Vec3 y = mat_vec(Si, r);
-        return r[0] * y[0] + r[1] * y[1] + r[2] * y[2];
+        P = next;
     }
 
     static Mat3 inverse(const Mat3& m) {
@@ -190,28 +256,6 @@ private:
                 for (size_t k = 0; k < 3; k++) c[i][j] += a[i][k] * b[k][j];
         return c;
     }
-    static Cov multiply(const Cov& a, const Cov& b) {
-        Cov c{};
-        for (size_t i = 0; i < 15; i++)
-            for (size_t k = 0; k < 15; k++) {
-                const double v = a[i][k];
-                if (v == 0) continue;
-                for (size_t j = 0; j < 15; j++) c[i][j] += v * b[k][j];
-            }
-        return c;
-    }
-    // a · bᵀ
-    static Cov multiply_transpose(const Cov& a, const Cov& b) {
-        Cov c{};
-        for (size_t i = 0; i < 15; i++)
-            for (size_t j = 0; j < 15; j++) {
-                double s = 0;
-                for (size_t k = 0; k < 15; k++) s += a[i][k] * b[j][k];
-                c[i][j] = s;
-            }
-        return c;
-    }
-
     State x_;
     Noise noise_;
     Cov P_{};

@@ -65,6 +65,11 @@ build/eskf_test: tests/eskf_test.cpp src/eskf_sim.hpp src/eskf.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ tests/eskf_test.cpp
 
+# Symbolic proofs of the formulas in the code (needs sympy).
+.PHONY: proofs
+proofs:
+	python3 proofs/run.py
+
 # Regenerate the committed filter example. `make examples-check` compares a
 # fresh run byte for byte; libm differences across platforms can break that.
 .PHONY: examples examples-check
