@@ -1,0 +1,15 @@
+%YAML:1.0
+# Preflight test fixture: a small 160x120 camera so test recordings render fast.
+cam0:
+  T_cam_imu:
+    - [1.0, 0.0, 0.0, -0.03]
+    - [0.0, 1.0, 0.0, 0.0]
+    - [0.0, 0.0, 1.0, -0.02]
+    - [0.0, 0.0, 0.0, 1.0]
+  camera_model: pinhole
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  distortion_model: radtan
+  intrinsics: [80.0, 80.0, 80.0, 60.0]
+  resolution: [160, 120]
+  rostopic: /d455/color/image_raw
+  timeshift_cam_imu: 0.0

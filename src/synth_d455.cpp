@@ -222,6 +222,7 @@ struct Options {
     double hold = 60;             // seconds still after the shake on the still route
     double cover = 2;             // seconds of covered lens on the outage route
     double pause = 0;             // loop only: seconds stopped on a mark halfway round
+    double shake = 1;             // scale on the start-up shake (0: a smooth start)
     double height = 1.25;         // camera height above the floor, m
     double pitch = 7 * kPi / 180; // camera nose down
     double fps = 30, imu_rate = 200, t0 = 1000;
@@ -320,7 +321,7 @@ public:
             p.x = progress;
         }
         // The shake in the cradle: a 3 cm lift with a 3 Hz, 1.5 cm and 3 degree wobble.
-        const double s = t - o_.still, b = bump(s / kShake), wobble = b * std::sin(2 * kPi * 3 * s);
+        const double s = t - o_.still, b = o_.shake * bump(s / kShake), wobble = b * std::sin(2 * kPi * 3 * s);
         p.z += 0.03 * b + 0.015 * wobble;
         heading += 0.05 * wobble;
         // Handheld walking: a 1.8 Hz step bob, pitch nod and roll sway at half the step rate.
@@ -512,6 +513,7 @@ int run(int argc, char **argv) {
         else if (a == "--hold") o.hold = arg_number(i, argc, argv);
         else if (a == "--cover") o.cover = arg_number(i, argc, argv);
         else if (a == "--pause") o.pause = arg_number(i, argc, argv);
+        else if (a == "--shake-scale") o.shake = arg_number(i, argc, argv);
         else if (a == "--imu-rate") o.imu_rate = arg_number(i, argc, argv);
         else if (a == "--fps") o.fps = arg_number(i, argc, argv);
         else if (a == "--imu-noise-scale") o.imu_noise = arg_number(i, argc, argv);
@@ -529,7 +531,7 @@ int run(int argc, char **argv) {
                          "           [--cover S] [--pause S] [--seed N] [--room-seed N] [--truth TRUTH.tum] [--out RUN.ovss]\n"
                          "           [--rotation-error-deg D] [--position-error-cm C] [--time-error-ms T]\n"
                          "           [--focal-error-pct P] [--imu-noise-scale S] [--no-images]\n"
-                         "           [--imu-rate HZ (200)] [--fps HZ (30)]\n");
+                         "           [--imu-rate HZ (200)] [--fps HZ (30)] [--shake-scale S (1; 0 = smooth start)]\n");
             return 0;
         } else throw std::runtime_error("unknown option " + a);
     }
@@ -593,7 +595,9 @@ int run(int argc, char **argv) {
     const long truth_stride = std::max(1l, std::lround(o.imu_rate / 100));  // truth at about 100 Hz
     const auto cover = route.covered();
     const double end = route.duration();
-    const long n_imu = long(std::floor(end * o.imu_rate)), n_frames = o.images ? long(std::floor(end * o.fps)) : -1;
+    // Frames whose camera-clock stamp falls within the IMU stream.
+    const long n_imu = long(std::floor(end * o.imu_rate));
+    const long n_frames = o.images ? long(std::floor((n_imu * (1 / o.imu_rate) + c.td) * o.fps - 0.5)) : -1;
     std::vector<uint8_t> pixels(size_t(c.width) * c.height);
     uint64_t noise = 0x9E3779B97F4A7C15ull ^ o.seed;
     auto uniform = [&noise]() {
