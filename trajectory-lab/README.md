@@ -189,7 +189,7 @@ make tools
 ./build/eskf_sim --tuning 0.25 truth.tum greedy.txt           # assumes a quarter of the IMU noise
 ```
 
-The same filter is compiled to WebAssembly (`eskf_wasm.js`, about 38 KB).
+The same filter is compiled to WebAssembly (`eskf_wasm.js`, about 41 KB).
 **Run the filter here** in the import dialog runs it in the browser with the
 IMU noise loaded in the lab, a fix rate, fix noise, an outage, a seed and a
 tuning factor. With the defaults, the error rises during the 5 s gap, the
