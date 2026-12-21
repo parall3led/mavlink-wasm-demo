@@ -9,7 +9,8 @@ A C++17 MAVLink v2 parser, compiled to **WebAssembly**, decoding a live byte
 stream in your browser — the same `mavlink_v2.hpp` that runs on an
 [STM32U585 firmware](https://github.com/parall3led/mavlink-arduino-unoq) and
 through the [unit test suite](https://github.com/parall3led/mavlink-arduino-unoq/blob/main/tests/test_mavlink_v2.cpp).
-One header, three targets: embedded, native tests, and WASM.
+One header, four targets: the STM32 firmware, its native tests, the host tools
+(`gen_stream`, `tum_to_mavlink`) and WASM.
 
 ## 🚀 [Live demo →](https://parall3led.github.io/mavlink-wasm-demo/)
 
