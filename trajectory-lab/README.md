@@ -59,7 +59,7 @@ deviations (used for NEES; the stream has no off-diagonal terms), the
 initialized flag, so re-initializations become resets without editing
 anything, zero-velocity updates, and how many features each update used.
 The lab names the total zero-velocity time and the IMU-only time (updates
-that used no feature) under the run. [openvins.mjs](../openvins.mjs) reads it
+that used fewer than three features) under the run. [openvins.mjs](../openvins.mjs) reads it
 and the replay's OVSS input; `resultsToTum` writes the 20-column form.
 
 To produce ODOMETRY from a TUM or OpenVINS file, run
