@@ -59,7 +59,7 @@ deviations (used for NEES; the stream has no off-diagonal terms), the
 initialized flag, so re-initializations become resets without editing
 anything, zero-velocity updates, and how many features each update used.
 The lab names the total zero-velocity time and the IMU-only time (updates
-that used no feature) under the run. [openvins.mjs](../openvins.mjs) reads it
+that used fewer than three features) under the run. [openvins.mjs](../openvins.mjs) reads it
 and the replay's OVSS input; `resultsToTum` writes the 20-column form.
 
 To produce ODOMETRY from a TUM or OpenVINS file, run
@@ -123,7 +123,9 @@ correlated in time, so the 95% figure is descriptive, not a hypothesis test.
 
 Two numbers need no external ground truth. The
 [bench protocol](../docs/no-mocap-protocol.md) turns them into a repeatable
-D455 and OpenVINS test with a taped mark and a tape measure.
+D455 and OpenVINS test with a taped mark and a tape measure, scored by
+`tools/bench.mjs` and [rehearsed](../docs/rehearsal.md) on synthetic
+recordings through the real replay.
 
 - **End-to-start gap.** Start and end a run on the same taped mark. The
   distance between the estimate's last and first positions is accumulated

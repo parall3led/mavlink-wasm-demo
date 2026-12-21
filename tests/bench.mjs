@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bench, describe, report, scoreRun, settledStart } from "../tools/bench.mjs";
@@ -132,4 +132,27 @@ test("online calibration: the JPL rotation, how far it moved and the Kalibr sugg
   assert.ok(Math.abs(s.T_cam_imu[0][3] - 0.03) < 1e-12 && Math.abs(s.timeshift - 0.0125) < 1e-12);
   assert.match(report(runs.map((r, i) => ({ ...r, stem: "loop20_" + "abc"[i], group: "loop20", score: { ...r.score, gap: 0.1, share: 0.005 } })), []),
     /moved from the YAML by 2\.00°, 3\.0 cm and 10\.00 ms[^]*timeshift_cam_imu: 0\.012500/);
+});
+
+test("the converged calibration is written into a Kalibr camchain file, the rest untouched", async () => {
+  const { applyCalibration } = await import("../tools/bench.mjs");
+  const text = readFileSync(new URL("fixtures/kalibr_imucam_d455.yaml", import.meta.url), "utf8");
+  const T = [[1, 0, 0, 0.01], [0, 1, 0, 0.02], [0, 0, 1, 0.03]];
+  const out = applyCalibration(text, { T_cam_imu: T, timeshift: 0.0125 });
+  assert.match(out, /T_cam_imu:\n {4}- \[1\.000000000, 0\.000000000, 0\.000000000, 0\.010000000\]\n {4}- \[0\.000000000, 1\.000000000, 0\.000000000, 0\.020000000\]\n {4}- \[0\.000000000, 0\.000000000, 1\.000000000, 0\.030000000\]\n {4}- \[0\.0, 0\.0, 0\.0, 1\.0\]/);
+  assert.match(out, /timeshift_cam_imu: 0\.012500000/);
+  const same = l => !/^\s*-\s*\[|timeshift/.test(l);
+  assert.deepEqual(out.split("\n").filter(same), text.split("\n").filter(same));
+  assert.throws(() => applyCalibration("cam0:\n  intrinsics: [1, 2, 3, 4]\n", { T_cam_imu: T, timeshift: 0 }), /no T_cam_imu/);
+});
+
+test("a run that never settles after the shake starts at its first pose, not at its far end", () => {
+  // Jitter of 10 cm/s through the start, then a 10 m line that stops for 3 s.
+  const points = [];
+  for (let k = 0; k <= 300; k++) {
+    const t = k / 30, x = t < 2 ? 0.003 * (k % 2) : Math.min(10, (t - 2) * 2), y = t < 2 ? 0.003 * (k % 3) : 0;
+    points.push([t, x, y, 0, q]);
+  }
+  assert.equal(settledStart(points), 0);
+  assert.ok(Math.abs(scoreRun({ points, resets: [] }, { kind: "line", length: 10 }).gap - 10) < 0.01);
 });

@@ -16,10 +16,14 @@
 #   focal3   focal length 3% off: loop20, line10
 #   mark     a 50 m loop that stops 3 s on a mark halfway round: loop50
 #   cover    20 m loops with the lens covered for 5 s and for 10 s: outage20_5s, outage20_10s
+#   far      8 degrees, 8 cm, 30 ms and 5% focal off at once (a YAML from another unit): loop20, line10
+#   imu5     the IMU five times noisier than its YAML: loop20, line10
+#   twopass  the "far" unit: three 20 m loops, then the same recordings replayed with the
+#            calibration they converged to (bench.mjs --write-imucam): loop20, line10
 set -euo pipefail
 build="${1:?OpenVINS build directory}" config="${2:?config directory}" out="${3:?output directory}"
 shift 3
-if [[ $# -gt 0 ]]; then conditions=("$@"); else conditions=(base zupt rot2 pos3 td10 focal3 mark cover); fi
+if [[ $# -gt 0 ]]; then conditions=("$@"); else conditions=(base zupt rot2 pos3 td10 focal3 mark cover far imu5 twopass); fi
 letters=(_ a b c d e f g h i)
 here="$(cd "$(dirname "$0")/.." && pwd)"
 replay="$build/ov_msckf/ov_msckf_replay"
@@ -39,7 +43,7 @@ run() {  # condition route length seed [synth options...]
     outage) name="outage$length" ;;
   esac
   name="${name}${tag:-}_${letters[$seed]}"
-  local cfg="$config"
+  local cfg="${CFG:-$config}"
   if [[ $condition == zupt ]]; then
     cfg="$dir/config"; mkdir -p "$cfg"; cp "$config"/*.yaml "$cfg/"
     sed -i.bak 's/^try_zupt: false/try_zupt: true/' "$cfg/estimator_config.yaml"
@@ -52,7 +56,22 @@ run() {  # condition route length seed [synth options...]
   echo "$condition/$name"
 }
 
+far=(--rotation-error-deg 8 --position-error-cm 8 --time-error-ms 30 --focal-error-pct 5)
 for condition in "${conditions[@]}"; do
+  if [[ $condition == twopass ]]; then
+    for seed in 1 2 3; do run twopass loop 20 $seed "${far[@]}"; done
+    mkdir -p "$out/twopass2/config"; cp "$config"/*.yaml "$out/twopass2/config/"
+    node "$here/tools/bench.mjs" --imu "$config/kalibr_imu_chain.yaml" --truth _truth.tum --calibration "YAML far off" \
+      --imucam "$config/kalibr_imucam_chain.yaml" --write-imucam "$out/twopass2/config/kalibr_imucam_chain.yaml" \
+      "$out/twopass"/loop20_*.ovvr > "$out/twopass/bench.md" || true
+    for seed in 1 2 3; do
+      CFG="$out/twopass2/config" run twopass2 loop 20 $seed "${far[@]}"
+      CFG="$out/twopass2/config" run twopass2 line 10 $seed "${far[@]}"
+    done
+    node "$here/tools/bench.mjs" --imu "$config/kalibr_imu_chain.yaml" --truth _truth.tum --calibration "from pass 1" \
+      "$out/twopass2"/*.ovvr > "$out/twopass2/bench.md" || true
+    continue
+  fi
   for seed in 1 2 3; do
     case $condition in
       base)
@@ -65,6 +84,8 @@ for condition in "${conditions[@]}"; do
       focal3) run focal3 loop 20 $seed --focal-error-pct 3; run focal3 line 10 $seed --focal-error-pct 3 ;;
       mark) run mark loop 50 $seed --pause 3 ;;
       cover) tag=_5s run cover outage 20 $seed --cover 5; tag=_10s run cover outage 20 $seed --cover 10 ;;
+      far) run far loop 20 $seed "${far[@]}"; run far line 10 $seed "${far[@]}" ;;
+      imu5) run imu5 loop 20 $seed --imu-noise-scale 5; run imu5 line 10 $seed --imu-noise-scale 5 ;;
       *) echo "unknown condition $condition" >&2; exit 2 ;;
     esac
   done

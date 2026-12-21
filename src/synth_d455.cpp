@@ -228,7 +228,7 @@ struct Options {
     double fps = 30, imu_rate = 200, t0 = 1000;
     double imu_noise = 1;         // scale on the IMU noise and bias
     bool images = true;           // false: IMU-only stream (tests)
-    unsigned seed = 1, room_seed = 1;
+    unsigned seed = 1, room_seed = 1, unit_seed = 1;
     double rot_error_deg = 0, pos_error_cm = 0, td_error_ms = 0, focal_error_pct = 0;
     std::string imucam, imu, config, truth, out = "-";
 };
@@ -520,6 +520,7 @@ int run(int argc, char **argv) {
         else if (a == "--no-images") o.images = false;
         else if (a == "--seed") o.seed = unsigned(arg_number(i, argc, argv));
         else if (a == "--room-seed") o.room_seed = unsigned(arg_number(i, argc, argv));
+        else if (a == "--unit-seed") o.unit_seed = unsigned(arg_number(i, argc, argv));
         else if (a == "--rotation-error-deg") o.rot_error_deg = arg_number(i, argc, argv);
         else if (a == "--position-error-cm") o.pos_error_cm = arg_number(i, argc, argv);
         else if (a == "--time-error-ms") o.td_error_ms = arg_number(i, argc, argv);
@@ -528,7 +529,7 @@ int run(int argc, char **argv) {
             std::fprintf(stderr,
                          "synth_d455 --imucam CHAIN.yaml --imu IMU.yaml [--config ESTIMATOR.yaml]\n"
                          "           [--route still|loop|line|outage] [--length M] [--speed M/S] [--hold S]\n"
-                         "           [--cover S] [--pause S] [--seed N] [--room-seed N] [--truth TRUTH.tum] [--out RUN.ovss]\n"
+                         "           [--cover S] [--pause S] [--seed N] [--room-seed N] [--unit-seed N] [--truth TRUTH.tum] [--out RUN.ovss]\n"
                          "           [--rotation-error-deg D] [--position-error-cm C] [--time-error-ms T]\n"
                          "           [--focal-error-pct P] [--imu-noise-scale S] [--no-images]\n"
                          "           [--imu-rate HZ (200)] [--fps HZ (30)] [--shake-scale S (1; 0 = smooth start)]\n");
@@ -538,15 +539,18 @@ int run(int argc, char **argv) {
     if (o.imucam.empty() || o.imu.empty()) throw std::runtime_error("--imucam and --imu are required (see --help)");
 
     const Calibration believed = read_calibration(o.imucam, o.imu, o.config);
-    // The true unit: the believed calibration with the requested errors, in random directions.
+    // The true unit: the believed calibration with the requested errors, in
+    // directions drawn from --unit-seed, so repeats with different --seed share
+    // one miscalibrated unit, as on a real bench.
     Calibration c = believed;
-    std::mt19937_64 rng(o.seed);
     std::normal_distribution<double> N(0, 1);
+    std::mt19937_64 unit(o.unit_seed);
     auto direction = [&]() {
-        const V3 v{N(rng), N(rng), N(rng)};
+        const V3 v{N(unit), N(unit), N(unit)};
         return (1 / norm(v)) * v;
     };
     const V3 rot_axis = direction(), pos_axis = direction();
+    std::mt19937_64 rng(o.seed);
     c.R_ci = exp_so3((o.rot_error_deg * kPi / 180) * rot_axis) * believed.R_ci;
     c.t_ci = believed.t_ci + (o.pos_error_cm / 100) * pos_axis;
     c.td = believed.td + o.td_error_ms / 1000;

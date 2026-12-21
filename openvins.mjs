@@ -156,10 +156,14 @@ export function summarizeResults(results) {
   const initialized = poses.length ? poses[0].t : null;
   return {
     poses, resets, initialized,
+    // The camera-IMU calibration as configured: the states before initialization
+    // carry the YAML values; online calibration may move them in the first update.
+    configured: results.states[0]?.calibration ?? null,
     zupt: spans(poses, s => s.zupt),
-    // IMU only: no feature was used in the update (just after start-up, standing still without
-    // parallax, a covered lens, a blank wall, darkness).
-    unaided: spans(poses, s => s.slam + s.msckf === 0),
+    // IMU only: fewer than three features in the update (just after start-up, standing still
+    // without parallax, a covered lens, a blank wall, darkness). A covered lens still yields
+    // a stray feature now and then once histogram equalization stretches the dark noise.
+    unaided: spans(poses, s => s.slam + s.msckf < 3),
     warnings: results.messages.filter(m => m.level !== "info"),
     messages: results.messages,
     ended: results.ended, ok: results.ok,

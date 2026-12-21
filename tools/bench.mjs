@@ -14,8 +14,11 @@
 //                       straight across from the start X: scale from the loop itself
 //   --truth SUFFIX      rehearsal only: compare with RUN minus its extension plus SUFFIX
 //   --unit, --calibration, --config   text for the session record columns
+//   --imucam IN --write-imucam OUT    write IN (a Kalibr camchain-imucam file) to OUT
+//                       with the converged online calibration from the loop runs,
+//                       to replay the same recordings with it
 //   --json              machine-readable output
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { evaluate, readTum } from "../evaluation.mjs";
@@ -43,12 +46,13 @@ export function loadRun(bytes, name = "run") {
 }
 
 // The first pose after initialization at which the camera is back at rest
-// (speed under 5 cm/s for half a second, within 15 s): the shake that wakes
-// the initializer is then not counted as travel or drift.
+// (speed under 5 cm/s for half a second, within 15 s and 30 cm of the first
+// pose): the shake that wakes the initializer is then not counted as travel or
+// drift, and the stop at the far end of a short run is never taken for it.
 export function settledStart(points) {
   if (points.length < 3) return 0;
   const t0 = points[0][0];
-  for (let i = 0; i < points.length && points[i][0] - t0 <= 15; i++) {
+  for (let i = 0; i < points.length && points[i][0] - t0 <= 15 && distance(points[i], points[0]) < 0.3; i++) {
     let j = i, still = true;
     while (j + 1 < points.length && points[j + 1][0] - points[i][0] <= 0.5) {
       const dt = points[j + 1][0] - points[j][0];
@@ -116,29 +120,47 @@ const rotationAngle = (a, b) => {
 };
 
 // How far OpenVINS's online camera-IMU calibration moved from the YAML over a
-// run: the first initialized state carries the YAML values, the last the
-// converged ones.
-export function calibrationMove(poses) {
-  const first = poses?.[0]?.calibration?.[0], last = poses?.at(-1)?.calibration?.[0];
+// run: `configured` is the calibration of the first state in the stream (before
+// initialization, the YAML values), the last pose carries the converged one.
+export function calibrationMove(poses, configured = poses?.[0]?.calibration) {
+  const first = configured?.[0], last = poses?.at(-1)?.calibration?.[0];
   if (!first || !last) return null;
   return { rotation: rotationAngle(first.q, last.q), translation: Math.hypot(...last.p.map((v, k) => v - first.p[k])),
     time: last.td - first.td, initial: first, final: last };
 }
 
 // The converged calibration across loop runs as Kalibr camchain-imucam values:
-// mean rotation (sign-aligned quaternions), median translation and time offset.
+// component medians of the sign-aligned quaternions, translations and time
+// offsets, so one run that diverged does not drag the others.
 export function suggestCalibration(runs) {
   const moves = runs.filter(r => (r.kind === "loop" || r.kind === "outage") && r.score?.calibration).map(r => r.score.calibration);
   if (!moves.length) return null;
-  const ref = moves[0].final.q, q = [0, 0, 0, 0];
-  for (const m of moves) {
-    const sign = m.final.q.reduce((s, v, k) => s + v * ref[k], 0) < 0 ? -1 : 1;
-    m.final.q.forEach((v, k) => { q[k] += sign * v; });
-  }
+  const ref = moves[0].final.q;
+  const aligned = moves.map(m => m.final.q.reduce((s, v, k) => s + v * ref[k], 0) < 0 ? m.final.q.map(v => -v) : m.final.q);
+  const q = [0, 1, 2, 3].map(k => median(aligned.map(a => a[k])));
   const R = jplRotation(q), p = [0, 1, 2].map(k => median(moves.map(m => m.final.p[k])));
   const stat = key => ({ median: median(moves.map(m => m[key])), min: Math.min(...moves.map(m => m[key])), max: Math.max(...moves.map(m => m[key])) });
   return { runs: moves.length, T_cam_imu: R.map((row, i) => [...row, p[i]]), timeshift: median(moves.map(m => m.final.td)),
     rotation: stat("rotation"), translation: stat("translation"), time: stat("time") };
+}
+
+// A Kalibr camchain-imucam text with camera 0's T_cam_imu rows and
+// timeshift_cam_imu replaced by the suggestion; everything else unchanged.
+export function applyCalibration(text, suggestion) {
+  const lines = text.split("\n");
+  const key = lines.findIndex(l => /^\s*T_cam_imu\s*:/.test(l.split("#")[0]));
+  if (key < 0) throw new Error("no T_cam_imu in the camchain file");
+  for (let row = 0, i = key + 1; row < 3; i++) {
+    if (i >= lines.length) throw new Error("T_cam_imu has fewer than 3 rows");
+    const m = lines[i].match(/^(\s*-\s*)\[.*\]/);
+    if (!m) continue;
+    lines[i] = `${m[1]}[${suggestion.T_cam_imu[row].map(v => v.toFixed(9)).join(", ")}]`;
+    row++;
+  }
+  const shift = lines.findIndex(l => /^\s*timeshift_cam_imu\s*:/.test(l));
+  if (shift < 0) throw new Error("no timeshift_cam_imu in the camchain file");
+  lines[shift] = lines[shift].replace(/(timeshift_cam_imu\s*:\s*)[-+0-9.eE]+/, `$1${suggestion.timeshift.toFixed(9)}`);
+  return lines.join("\n");
 }
 
 function path(points, from) {
@@ -167,7 +189,7 @@ export function scoreRun(track, { kind, length, imu = defaultImu, mark } = {}) {
       if (later.length && span[0] - later.at(-1)[1] < 0.2) later.at(-1)[1] = span[1];
       else later.push([...span]);
     }
-    score.calibration = calibrationMove(s.poses);
+    score.calibration = calibrationMove(s.poses, s.configured ?? undefined);
     Object.assign(score, { zupt: seconds(s.zupt), unaided: seconds(later), warnings: s.warnings.map(m => m.text),
       longestUnaided: later.reduce((best, span) => span[1] - span[0] > best[1] - best[0] ? span : best, [0, 0]) });
   }
@@ -299,6 +321,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     else if (a === "--calibration") options.calibration = value();
     else if (a === "--config") options.config = value();
     else if (a === "--json") options.json = true;
+    else if (a === "--imucam") options.imucam = value();
+    else if (a === "--write-imucam") options.writeImucam = value();
     else if (a === "--help" || a === "-h") {
       const lines = readFileSync(new URL(import.meta.url), "utf8").split("\n");
       console.log(lines.slice(1, lines.findIndex(l => l.startsWith("import"))).map(l => l.replace(/^\/\/ ?/, "")).join("\n"));
@@ -310,5 +334,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (!files.length) { console.error("Give one or more runs (see --help)."); process.exit(2); }
   const result = bench(files, options);
   console.log(options.json ? JSON.stringify(result, null, 2) : report(result.runs, result.summary, options));
+  if (options.writeImucam) {
+    const suggestion = suggestCalibration(result.runs);
+    if (!options.imucam || !suggestion) { console.error("--write-imucam needs --imucam and at least one loop run with calibration"); process.exit(2); }
+    writeFileSync(options.writeImucam, applyCalibration(readFileSync(options.imucam, "utf8"), suggestion));
+    console.error(`wrote ${options.writeImucam} from ${suggestion.runs} loop runs`);
+  }
   process.exit(result.runs.some(r => r.error) ? 1 : 0);
 }
