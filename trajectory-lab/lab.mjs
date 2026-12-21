@@ -225,7 +225,7 @@ function interval() {
   el("interval").textContent = el("interval").title = "";
   const random = settings.noise || settings.loss || settings.outage;
   if (!random) {
-    const range = report.rmse > 0 && rmseInterval(scored);
+    const range = report.rmse > 1e-9 && rmseInterval(scored);
     if (range) show(range.low, range.high, "block bootstrap");
   }
   const count = Math.max(8, Math.min(32, Math.floor(400000 / source.length)));
