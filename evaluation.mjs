@@ -141,7 +141,7 @@ function angleBetween(a, b) {
 
 // Squared Mahalanobis distance of e under covariance [xx, xy, xz, yy, yz, zz]
 // rotated about Z by yaw. Returns NaN when the matrix is not positive definite.
-function nees(e, covariance, yaw) {
+export function nees(e, covariance, yaw) {
   const [xx, xy, xz, yy, yz, zz] = covariance;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   // R C Rᵀ for R about Z.
@@ -149,7 +149,21 @@ function nees(e, covariance, yaw) {
   const b = c * s * (xx - yy) + (c * c - s * s) * xy;
   const d = s * s * xx + 2 * c * s * xy + c * c * yy;
   const g = c * xz - s * yz, h = s * xz + c * yz;
-  // Cholesky of [[a b g] [b d h] [g h zz]].
+  return mahalanobis(e, a, b, d, g, h, zz);
+}
+
+// The same for a general fit x -> scale R x + t: the covariance becomes
+// scale² R C Rᵀ.
+export function neesFramed(e, covariance, R, scale) {
+  const [xx, xy, xz, yy, yz, zz] = covariance;
+  const C = [[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]];
+  const RC = R.map(row => [0, 1, 2].map(j => row[0] * C[0][j] + row[1] * C[1][j] + row[2] * C[2][j]));
+  const M = RC.map(row => [0, 1, 2].map(j => scale * scale * (row[0] * R[j][0] + row[1] * R[j][1] + row[2] * R[j][2])));
+  return mahalanobis(e, M[0][0], M[0][1], M[1][1], M[0][2], M[1][2], M[2][2]);
+}
+
+// eᵀ M⁻¹ e for the symmetric M = [[a b g] [b d h] [g h zz]] by Cholesky.
+function mahalanobis(e, a, b, d, g, h, zz) {
   if (!(a > 0)) return NaN;
   const l11 = Math.sqrt(a), l21 = b / l11, l31 = g / l11;
   const r22 = d - l21 * l21;
@@ -162,7 +176,83 @@ function nees(e, covariance, yaw) {
   return y1 * y1 + y2 * y2 + y3 * y3;
 }
 
+// Eigen-decomposition of a small symmetric matrix by cyclic Jacobi rotations.
+// Returns eigenvalues and eigenvectors (columns of `vectors`), largest first.
+export function symmetricEigen(input) {
+  const n = input.length, A = input.map(row => [...row]);
+  const V = A.map((_, i) => A.map((_, j) => +(i === j)));
+  for (let sweep = 0; sweep < 100; sweep++) {
+    let off = 0, size = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) (i === j ? (size += A[i][j] ** 2) : (off += A[i][j] ** 2));
+    if (off <= 1e-30 * (size + off) || off === 0) break;
+    for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+      if (A[p][q] === 0) continue;
+      const theta = (A[q][q] - A[p][p]) / (2 * A[p][q]);
+      const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.hypot(theta, 1));
+      const c = 1 / Math.hypot(t, 1), s = t * c;
+      for (let k = 0; k < n; k++) {
+        const akp = A[k][p], akq = A[k][q];
+        A[k][p] = c * akp - s * akq; A[k][q] = s * akp + c * akq;
+      }
+      for (let k = 0; k < n; k++) {
+        const apk = A[p][k], aqk = A[q][k];
+        A[p][k] = c * apk - s * aqk; A[q][k] = s * apk + c * aqk;
+      }
+      for (let k = 0; k < n; k++) {
+        const vkp = V[k][p], vkq = V[k][q];
+        V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq;
+      }
+    }
+  }
+  const order = A.map((row, i) => i).sort((i, j) => A[j][j] - A[i][i]);
+  return { values: order.map(i => A[i][i]), vectors: V.map(row => order.map(i => row[i])) };
+}
+
+// Horn's closed form for absolute orientation (JOSA A 4(4), 1987): with
+// S = Σ pᵢ qᵢᵀ over centred estimate p and reference q, the unit quaternion
+// maximizing Σ qᵢ·R pᵢ is the top eigenvector of N(S). With scale, the
+// least-squares scale for that rotation is Σ qᵢ·R pᵢ / Σ |pᵢ|². Both are
+// proved in proofs/rigid_alignment.py. Unlike an SVD solution it can never
+// return a reflection.
+function fitRigid(pairs, withScale, segment) {
+  const e = centroid(pairs, "point"), r = centroid(pairs, "reference");
+  const S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  let spread = 0;
+  for (const { point, reference } of pairs) {
+    const p = point.map((v, k) => v - e[k]), q = reference.map((v, k) => v - r[k]);
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) S[a][b] += p[a] * q[b];
+    spread += p[0] ** 2 + p[1] ** 2 + p[2] ** 2;
+  }
+  const [[Sxx, Sxy, Sxz], [Syx, Syy, Syz], [Szx, Szy, Szz]] = S;
+  const N = [
+    [Sxx + Syy + Szz, Syz - Szy, Szx - Sxz, Sxy - Syx],
+    [Syz - Szy, Sxx - Syy - Szz, Sxy + Syx, Szx + Sxz],
+    [Szx - Sxz, Sxy + Syx, -Sxx + Syy - Szz, Syz + Szy],
+    [Sxy - Syx, Szx + Sxz, Syz + Szy, -Sxx - Syy + Szz],
+  ];
+  const { values, vectors } = symmetricEigen(N);
+  const scaleOfN = Math.max(...values.map(Math.abs));
+  if (pairs.length < 3 || !(scaleOfN > 0) || values[0] - values[1] <= 1e-9 * scaleOfN)
+    throw new Error("Rotation is unobservable" + (segment ? ` in segment ${segment + 1}` : "") +
+      ". The positions are coincident or collinear; use yaw or origin alignment.");
+  let [w, x, y, z] = vectors.map(row => row[0]);
+  const norm = Math.hypot(w, x, y, z);
+  [w, x, y, z] = [w, x, y, z].map(v => v / norm);
+  const R = [
+    [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+    [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+    [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+  ];
+  // Σ qᵢ·R pᵢ equals the top eigenvalue.
+  const scale = withScale ? values[0] / spread : 1;
+  if (!(scale > 0) || !Number.isFinite(scale)) throw new Error("Scale is unobservable for this run.");
+  const Re = R.map(row => row[0] * e[0] + row[1] * e[1] + row[2] * e[2]);
+  return { yaw: Math.atan2(R[1][0], R[0][0]), translation: r.map((v, k) => v - scale * Re[k]),
+    rotation: R, quaternion: [x, y, z, w], scale };
+}
+
 function fit(pairs, alignment, segment) {
+  if (alignment === "se3" || alignment === "sim3") return fitRigid(pairs, alignment === "sim3", segment);
   if (alignment === "origin") {
     return { yaw: 0, translation: pairs[0].reference.map((v, k) => v - pairs[0].point[k]) };
   }
@@ -191,7 +281,7 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
   check(estimate, "Estimate");
   check(truth, "Reference");
   if (!Number.isFinite(offset) || !Number.isFinite(maxGap) || maxGap <= 0 ||
-      !["none", "origin", "yaw"].includes(alignment) || !resets.every(Number.isFinite) ||
+      !["none", "origin", "yaw", "se3", "sim3"].includes(alignment) || !resets.every(Number.isFinite) ||
       !(fitWindow >= 0) || !Number.isFinite(fitWindow))
     throw new Error("Invalid evaluation settings.");
   const holdOut = fitWindow > 0 && alignment !== "none";
@@ -223,13 +313,14 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
     if (!group) continue;
     const cutoff = holdOut ? group[0].time + fitWindow : Infinity;
     const training = holdOut ? group.filter(pair => pair.time <= cutoff) : group;
-    const { yaw, translation } = fit(training, alignment, breaks.length ? index : 0);
+    const { yaw, translation, rotation, quaternion, scale = 1 } = fit(training, alignment, breaks.length ? index : 0);
     segments.push({ index, start: group[0].time, end: group.at(-1).time, matched: group.length, yaw, translation,
-      fitted: training.length });
-    const c = Math.cos(yaw), s = Math.sin(yaw), turn = aboutZ(yaw);
+      fitted: training.length, ...(rotation && { rotation, scale }) });
+    const c = Math.cos(yaw), s = Math.sin(yaw), turn = quaternion || aboutZ(yaw);
     for (const pair of group) {
       const [x, y, z] = pair.point;
-      const aligned = [c * x - s * y + translation[0], s * x + c * y + translation[1], z + translation[2]];
+      const aligned = rotation ? rotation.map((row, k) => scale * (row[0] * x + row[1] * y + row[2] * z) + translation[k])
+        : [c * x - s * y + translation[0], s * x + c * y + translation[1], z + translation[2]];
       const delta = aligned.map((v, k) => v - pair.reference[k]);
       const error = Math.hypot(...delta);
       if (!Number.isFinite(error)) throw new Error("Position exceeds numeric range.");
@@ -240,7 +331,7 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
       if (pair.attitude && pair.referenceAttitude)
         sample.rotation = angleBetween(multiply(turn, pair.attitude), pair.referenceAttitude);
       if (pair.covariance) {
-        const value = nees(delta, pair.covariance, yaw);
+        const value = rotation ? neesFramed(delta, pair.covariance, rotation, scale) : nees(delta, pair.covariance, yaw);
         if (Number.isFinite(value)) {
           sample.nees = value;
           sample.bound = value > 0 ? error * Math.sqrt(CHI2_3DOF_95 / value)
@@ -259,6 +350,7 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
   const report = {
     version: 1, units: { time: "s", position: "m", yaw: "rad", rotation: "deg" },
     offset, maxGap, alignment, fitWindow: holdOut ? fitWindow : 0, yaw: segments[0].yaw,
+    ...(segments[0].rotation && { rotationMatrix: segments[0].rotation, scale: segments[0].scale }),
     translation: segments[0].translation, matched: samples.length, scored: n, total: estimate.length,
     referenceCount: truth.length, coverage: samples.length / estimate.length,
     rmse, p95: errors[Math.ceil(0.95 * n) - 1], max: errors[n - 1], resets: breaks, segments, samples,

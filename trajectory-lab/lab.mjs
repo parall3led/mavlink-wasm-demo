@@ -10,6 +10,7 @@ const controls = [
   ["loss", "Dropped samples", 0, 90, 1, "%", "Each pose has this probability of being discarded. Look at retention as well as RMSE. Missing samples contribute no error."],
   ["drift", "Accumulated drift", -15, 15, 0.5, "cm/s", "A constant velocity bias along X creates a position error that grows with elapsed time."],
   ["yaw", "Yaw misalignment", -90, 90, 1, "°", "Rotate the estimate around its first pose. Try fitting yaw and translation to isolate the residual error."],
+  ["scale", "Scale error", -20, 20, 1, "%", "Every displacement from the first pose is stretched, as with an unresolved monocular scale. Rigid fits cannot remove it; a Sim(3) fit can."],
   ["outage", "Vision outage", 0, 10, 0.5, "s", "Vision drops for this long in the middle of the run and only the IMU propagates. Error grows from the loaded noise densities, starting from a perfect state. Position and heading errors remain after vision returns."],
   ["claimed", "Claimed uncertainty", 0, 50, 1, "cm", "The estimate reports this standard deviation per axis as its covariance. Mean NEES near 3 means the claim matches the actual error. Far above 3 means the filter is overconfident, below 3 that it is too cautious."],
 ];
@@ -127,6 +128,7 @@ function refresh() {
   el("segments").textContent = segments.length;
   el("quality").hidden = false;
   if (settings.alignment !== "none") el("note").textContent += " Before fitting, RMSE was " + numeric(report.raw) + " m.";
+  if (report.scale !== undefined && settings.alignment === "sim3") el("note").textContent += " Fitted scale " + report.scale.toFixed(4) + ".";
   if (report.outage) el("note").textContent += " The closed-form law puts 95% of outcomes within " +
     numeric(outageRadius(imu, report.outage[1] - report.outage[0])) + " m when vision returns.";
   if (report.fitWindow) el("note").textContent += " Fitted on the first " + report.fitWindow + " s of each segment, " +
@@ -443,7 +445,7 @@ el("files").onsubmit=async event=>{
 el("export").onclick=()=>{
   const link=document.createElement("a");
   const data={...report,names,reference,source:source===reference?null:source,sourceResets:resets,imu,
-    model:"trajectory-lab/1", settingsUnits:{clock:"ms",noise:"cm",loss:"%",drift:"cm/s",yaw:"deg",claimed:"cm",outage:"s",fitWindow:"s"}};
+    model:"trajectory-lab/1", settingsUnits:{clock:"ms",noise:"cm",loss:"%",drift:"cm/s",yaw:"deg",scale:"%",claimed:"cm",outage:"s",fitWindow:"s"}};
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
   link.download="trajectory-lab.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);

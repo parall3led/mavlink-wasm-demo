@@ -108,4 +108,4 @@ lab-test: lab-offline $(TUM_BIN) build/eskf_test
 	./build/eskf_test
 	$(CXX) $(CXXFLAGS) tests/csv_adapter.cpp -o build/csv_adapter
 	node tests/adapter.mjs
-	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs tests/eskf_wasm.mjs
+	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs tests/eskf_wasm.mjs tests/alignment.mjs
