@@ -70,9 +70,9 @@
 </main>
 <dialog id="importer">
   <form id="files"><div class="row"><h2>Import trajectories</h2><button type="button" id="close" class="plain" aria-label="Close">✕</button></div>
-  <p>Use TUM poses, OpenVINS 20-column estimates with covariance, CSV with <code>timestamp,x,y,z</code> columns, or a MAVLink recording of LOCAL_POSITION_NED or ODOMETRY. Seconds and metres, strictly increasing time, up to 50,000 poses per file.</p>
-  <label>Reference<input type="file" id="ref" accept=".csv,.tum,.txt,.bin,.tlog" required></label>
-  <label>Estimate (optional)<input type="file" id="est" accept=".csv,.tum,.txt,.bin,.tlog"></label>
+  <p>Use TUM poses, OpenVINS 20-column estimates with covariance, the result stream <code>ov_msckf_replay</code> writes on stdout (<code>.ovvr</code>, with standard deviations, resets and zero-velocity updates), CSV with <code>timestamp,x,y,z</code> columns, or a MAVLink recording of LOCAL_POSITION_NED or ODOMETRY. Seconds and metres, strictly increasing time, up to 50,000 poses per file.</p>
+  <label>Reference<input type="file" id="ref" accept=".csv,.tum,.txt,.bin,.tlog,.ovvr" required></label>
+  <label>Estimate (optional)<input type="file" id="est" accept=".csv,.tum,.txt,.bin,.tlog,.ovvr"></label>
   <p>With one file, the lab makes a simulated estimate from your reference. Importing two files starts with no perturbations.</p>
   <div id="problem" role="alert"></div><button class="primary">Load recording</button>
   <fieldset class="filter"><legend>Or run the filter here</legend>

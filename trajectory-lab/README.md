@@ -51,6 +51,17 @@ changes. For high-resolution stamps subtract a **shared** epoch before
 converting to double. Independently zeroing the two recordings erases
 relative delays.
 
+The result stream that the ROS-free OpenVINS replay (`ov_msckf_replay`,
+zauberflote1/open_vins) writes on stdout can be imported as it is, up to
+256 MiB: save it with `ov_msckf_replay config.yaml --tum run.tum < run.ovss >
+run.ovvr`. It holds more than the `--tum` file: the position standard
+deviations (used for NEES; the stream has no off-diagonal terms), the
+initialized flag, so re-initializations become resets without editing
+anything, zero-velocity updates, and how many features each update used.
+The lab names the total zero-velocity time and the IMU-only time (updates
+that used no feature) under the run. [openvins.mjs](../openvins.mjs) reads it
+and the replay's OVSS input; `resultsToTum` writes the 20-column form.
+
 To produce ODOMETRY from a TUM or OpenVINS file, run
 `./build/tum_to_mavlink --odometry estimate.txt estimate.bin`. Axes are copied
 unchanged; the frame IDs label them LOCAL_FRD and BODY_FRD.

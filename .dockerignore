@@ -21,6 +21,7 @@
 !stream_waypoints.bin
 !stream_hover.bin
 !evaluation.mjs
+!openvins.mjs
 !workbench.mjs
 !trajectory-lab/
 !trajectory-lab/*

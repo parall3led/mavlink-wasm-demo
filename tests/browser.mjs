@@ -179,11 +179,21 @@ try {
     assert.equal(await page.textContent("#rotation"), "0.00 ° RMS");
   };
   await importOdometry();
+  // The replay's stdout, as recorded: poses, standard deviations and zero-velocity updates.
+  const importResults = async () => {
+    await page.click("#load");
+    await page.setInputFiles("#ref", path.join(root, "tests/fixtures/openvins_results.ovvr"));
+    await page.click("#files .primary");
+    await page.getByText(/OpenVINS results · zero-velocity \d+\.\d s/).waitFor();
+    assert.match(await page.textContent("#gap"), /^\d+\.\d{3} m/);
+  };
+  await importResults();
   await page.setViewportSize({width: 390, height: 844});
   await page.goto(pathToFileURL(path.join(root, "build/trajectory-lab.html")).href);
   await page.waitForSelector("#rmse:not(:empty)");
   await preset("Sensor noise");
   await importOdometry();
+  await importResults();
   await page.click("#load");
   await page.click("#run-filter");
   await page.locator("#meta", {hasText: "error-state Kalman filter"}).waitFor();
