@@ -1,5 +1,5 @@
-import { demo, neutral, presets, readTrack, run, sweep, locate, gridTicks } from "./model.mjs";
-import { rmseInterval } from "./metrics.mjs";
+import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTicks, defaultImu, parseImu } from "./model.mjs";
+import { rmseInterval, suggestOffset } from "./metrics.mjs";
 import { decodeTrack } from "../evaluation.mjs";
 
 const el = id => document.getElementById(id);
@@ -9,9 +9,10 @@ const controls = [
   ["loss", "Dropped samples", 0, 90, 1, "%", "Each pose has this probability of being discarded. Look at retention as well as RMSE. Missing samples contribute no error."],
   ["drift", "Accumulated drift", -15, 15, 0.5, "cm/s", "A constant velocity bias along X creates a position error that grows with elapsed time."],
   ["yaw", "Yaw misalignment", -90, 90, 1, "°", "Rotate the estimate around its first pose. Try fitting yaw and translation to isolate the residual error."],
+  ["outage", "Vision outage", 0, 10, 0.5, "s", "Vision drops for this long in the middle of the run and only the IMU propagates. Error grows from the loaded noise densities, starting from a perfect state. Position and heading errors remain after vision returns."],
   ["claimed", "Claimed uncertainty", 0, 50, 1, "cm", "The estimate reports this standard deviation per axis as its covariance. Mean NEES near 3 means the claim matches the actual error. Far above 3 means the filter is overconfident, below 3 that it is too cautious."],
 ];
-let reference = demo(), source = reference, resets = [], origin = "";
+let reference = demo(), source = reference, resets = [], origin = "", imu = defaultImu;
 let names = ["Figure eight"], settings = {...neutral, ...presets.drift};
 let report, cursor = 0, active = "drift", playing = false, last = 0, frame, queued;
 const blue = "#087b86", orange = "#df512e";
@@ -40,6 +41,18 @@ for (const [key, label, min, max, step, unit] of controls) {
 }
 el("alignment").onchange = () => { settings.alignment = el("alignment").value; refresh(); };
 el("window").onchange = () => { settings.fitWindow = Number(el("window").value); refresh(); };
+el("imu-load").onclick = () => el("imu-file").click();
+el("imu-file").onchange = async () => {
+  const file = el("imu-file").files[0];
+  if (!file) return;
+  try { imu = parseImu(await file.text(), file.name); refresh(); }
+  catch (error) { el("note").textContent = error.message; }
+  el("imu-file").value = "";
+};
+el("apply-offset").onclick = () => {
+  const value = Number(el("apply-offset").dataset.clock);
+  if (Number.isFinite(value)) { settings.clock = value; active = "clock"; refresh(); }
+};
 el("reset").onclick = () => { settings = {...neutral}; active = ""; refresh(); };
 el("restore").onclick = () => {
   source = reference = demo();
@@ -67,10 +80,12 @@ function refresh() {
   }
   el("alignment").value = settings.alignment;
   el("window").value = String(settings.fitWindow || 0);
+  el("imu-label").textContent = imu.label;
+  el("suggestion").hidden = true;
   el("note").textContent = controls.find(row => row[0] === active)?.at(-1) ||
     "Start from the original positions. Select any experiment name to apply a preset.";
   try {
-    report = run(reference, source, settings, resets);
+    report = run(reference, source, {...settings, imu}, resets);
   } catch (error) {
     report = null;
     el("plots").hidden = el("export").disabled = true;
@@ -193,16 +208,31 @@ function interval() {
   const token = ++sweepToken, scored = report.samples.filter(s => !s.fitted);
   const show = (low, high, label) => el("interval").textContent = numeric(low) + "–" + numeric(high) + " m · " + label;
   el("interval").textContent = "";
-  if (!settings.noise && !settings.loss) {
+  const random = settings.noise || settings.loss || settings.outage;
+  if (!random) {
     const range = report.rmse > 0 && rmseInterval(scored);
     if (range) show(range.low, range.high, "block bootstrap");
-    return;
   }
   const count = Math.max(8, Math.min(32, Math.floor(400000 / source.length)));
+  const current = {...settings, imu};
   sweepTimer = setTimeout(() => {
-    const result = sweep(reference, source, settings, resets, count);
-    if (token === sweepToken && result) show(result.low, result.high, result.count + " seeds");
+    if (token !== sweepToken) return;
+    const result = random && sweep(reference, source, current, resets, count);
+    if (result) show(result.low, result.high, result.count + " seeds");
+    suggest(current);
   }, 250);
+}
+
+// Offer the clock shift that lines up the speed profiles. Never applied silently.
+function suggest(current) {
+  const found = suggestOffset(simulate(source, current), reference);
+  if (!found || found.edge || !(found.correlation >= 0.6) || Math.abs(found.offset) < 0.01) return;
+  const clock = Math.round(current.clock + found.offset * 1000);
+  if (Math.abs(clock) > 1000) return;
+  el("suggestion-text").textContent = "Speed profiles line up best " + (found.offset > 0 ? "+" : "−") +
+    Math.abs(found.offset * 1000).toFixed(0) + " ms from here (r = " + found.correlation.toFixed(2) + ").";
+  el("apply-offset").dataset.clock = clock;
+  el("suggestion").hidden = false;
 }
 
 // Lines break at reference gaps and at estimator resets.
@@ -229,6 +259,11 @@ function traceLayer(samples) {
       if(!on&&begin!==null) { ctx.fillRect(X(begin),5,X(samples[i-1].time)-X(begin),h-22); begin=null; }
     }
     ctx.fillStyle="#57717b"; ctx.fillText("fit",X(fitted[0].time)+4,h-21);
+  }
+  if(report.outage) {
+    const [a,b]=report.outage.map(t=>Math.min(Math.max(t,t0),samples.at(-1).time));
+    ctx.fillStyle="rgba(123,90,166,.10)"; ctx.fillRect(X(a),5,X(b)-X(a),h-22);
+    ctx.fillStyle="#7b5aa6"; ctx.fillText("IMU only",X(a)+4,h-21);
   }
   for(const reset of report.resets) {
     if(reset<t0||reset>samples.at(-1).time) continue;
@@ -349,8 +384,8 @@ el("files").onsubmit=async event=>{
 };
 el("export").onclick=()=>{
   const link=document.createElement("a");
-  const data={...report,names,reference,source:source===reference?null:source,sourceResets:resets,
-    model:"trajectory-lab/1", settingsUnits:{clock:"ms",noise:"cm",loss:"%",drift:"cm/s",yaw:"deg",claimed:"cm"}};
+  const data={...report,names,reference,source:source===reference?null:source,sourceResets:resets,imu,
+    model:"trajectory-lab/1", settingsUnits:{clock:"ms",noise:"cm",loss:"%",drift:"cm/s",yaw:"deg",claimed:"cm",outage:"s",fitWindow:"s"}};
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
   link.download="trajectory-lab.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closure, relativeDrift, rmseInterval, pathLength } from "../trajectory-lab/metrics.mjs";
-import { demo, neutral, run, sweep } from "../trajectory-lab/model.mjs";
+import { closure, relativeDrift, rmseInterval, pathLength, suggestOffset } from "../trajectory-lab/metrics.mjs";
+import { demo, neutral, run, sweep, simulate, parseImu, locate } from "../trajectory-lab/model.mjs";
 import { evaluate } from "../evaluation.mjs";
 
 const track = demo();
@@ -54,4 +54,37 @@ test("block bootstrap interval is wider than the naive one for correlated error"
   assert.ok(blocked.low < truth && truth < blocked.high);
   assert.ok(blocked.high - blocked.low > 3 * (naive.high - naive.low));
   assert.equal(rmseInterval(samples.slice(0, 3)), null);
+});
+
+test("clock suggestion recovers a shift from speed profiles, even with noise", () => {
+  for (const [clock, noise] of [[400, 0], [-250, 12]]) {
+    const found = suggestOffset(simulate(track, {...neutral, clock, noise}), track);
+    assert.ok(Math.abs(found.offset * 1000 + clock) < 40, `${clock} ms → ${found.offset}`);
+    assert.ok(found.correlation > 0.9);
+  }
+  assert.equal(suggestOffset(straight.slice(0, 20), straight.slice(0, 20)), null);
+});
+
+test("vision outage error grows like tilt-driven dead reckoning", () => {
+  // Tilt random walk from gyro white noise gives a horizontal position error
+  // per axis of g·σ_g·t^2.5/√20. Its 2D median is that times √(2 ln 2).
+  const imu = parseImu(`# ovss-imu-cal output
+accelerometer_noise_density: 2.057220e-02
+accelerometer_random_walk:   3.641831e-04
+gyroscope_noise_density:     5.277385e-03
+gyroscope_random_walk:       9.441613e-05`, "test");
+  const atEnd = settings => {
+    const report = run(track, track, settings);
+    return report.samples[locate(report.samples, report.outage[1])].error;
+  };
+  const outage = 5;
+  const gaps = Array.from({length: 300}, (_, seed) => atEnd({...neutral, outage, seed, imu})).sort((a, b) => a - b);
+  const axis = 9.80665 * imu.gyroscope_noise_density * outage ** 2.5 / Math.sqrt(20);
+  const median = axis * Math.sqrt(2 * Math.log(2));
+  assert.ok(Math.abs(gaps[150] / median - 1) < 0.2, `median ${gaps[150]} vs ${median}`);
+  assert.ok(atEnd({...neutral, outage: 1, imu}) < 0.1, "one second of IMU-only is centimetres");
+  // Heading error keeps turning later motion, so the loop no longer closes.
+  assert.ok(run(track, track, {...neutral, outage, imu}).closure.gap > 0.1);
+  assert.throws(() => parseImu("gyroscope_noise_density: 1e-3"), /accelerometer_noise_density/);
+  assert.equal(run(track, track, {...neutral, outage, imu}).rmse > 0, true);
 });

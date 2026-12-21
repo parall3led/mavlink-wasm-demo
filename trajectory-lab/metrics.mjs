@@ -88,3 +88,60 @@ export function rmseInterval(samples, { block = 2, draws = 400, seed = 455, leve
   const tail = (1 - level) / 2;
   return { low: quantile(values, tail), high: quantile(values, 1 - tail), block: length * spacing, draws, level };
 }
+
+// Positions on a uniform grid by linear interpolation. Assumes increasing time.
+function resample(points, times) {
+  const out = new Array(times.length);
+  let j = 0;
+  for (let k = 0; k < times.length; k++) {
+    const t = times[k];
+    while (j + 1 < points.length && points[j + 1][0] < t) j++;
+    const a = points[j], b = points[Math.min(j + 1, points.length - 1)];
+    const u = b[0] > a[0] ? Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))) : 0;
+    out[k] = [a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]), a[3] + u * (b[3] - a[3])];
+  }
+  return out;
+}
+
+// Suggest the clock shift that best lines up the two speed profiles, each a
+// central difference over ±half seconds to tame position noise. Speed is
+// unchanged by rotation and translation, so this works before any alignment.
+// Returns the shift to add to estimate timestamps, the peak correlation and
+// the search range. A suggestion only: it is never applied silently.
+export function suggestOffset(estimate, reference, { range = 1, rate = 50, half = 0.5 } = {}) {
+  const start = Math.max(estimate[0][0], reference[0][0]);
+  const end = Math.min(estimate.at(-1)[0], reference.at(-1)[0]);
+  if (!(end - start > 4 * range)) return null;
+  const n = Math.floor((end - start) * rate) + 1;
+  const times = Array.from({length: n}, (_, k) => start + k / rate);
+  const m = Math.max(1, Math.round(half * rate));
+  const speed = points => {
+    const p = resample(points, times), v = new Float64Array(n);
+    for (let k = m; k < n - m; k++)
+      v[k] = Math.hypot(p[k+m][0] - p[k-m][0], p[k+m][1] - p[k-m][1], p[k+m][2] - p[k-m][2]) * rate / (2 * m);
+    return v;
+  };
+  const r = speed(reference), e = speed(estimate);
+  const lags = Math.round(range * rate);
+  const score = lag => {
+    let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, count = 0;
+    for (let k = Math.max(m, m + lag); k < Math.min(n - m, n - m + lag); k++) {
+      const x = r[k], y = e[k - lag];
+      sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; count++;
+    }
+    const cov = sxy - sx * sy / count, vx = sxx - sx * sx / count, vy = syy - sy * sy / count;
+    return vx > 0 && vy > 0 ? cov / Math.sqrt(vx * vy) : NaN;
+  };
+  const scores = [];
+  for (let lag = -lags; lag <= lags; lag++) scores.push(score(lag));
+  let best = -1;
+  scores.forEach((value, i) => { if (Number.isFinite(value) && (best < 0 || value > scores[best])) best = i; });
+  if (best < 0) return null;
+  let shift = best - lags;
+  if (best > 0 && best < scores.length - 1) {
+    const [a, b, c] = [scores[best - 1], scores[best], scores[best + 1]];
+    const curve = a - 2 * b + c;
+    if (curve < 0) shift += 0.5 * (a - c) / curve;
+  }
+  return { offset: shift / rate, correlation: scores[best], range, edge: best === 0 || best === scores.length - 1 };
+}

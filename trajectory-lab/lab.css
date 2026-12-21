@@ -38,6 +38,7 @@ canvas{display:block;width:100%}#path{height:clamp(280px,39vh,465px)}#trace{heig
 .errorhead{margin:14px 0 2px}#at,#time{font:12px var(--mono);white-space:nowrap}#at{color:var(--orange)}
 #transport{border-top:1px solid var(--line);padding-top:12px}#transport input{margin:0;flex:1}
 #play,.primary{background:var(--ink);color:white}#play{width:38px;padding:9px 0}select{padding:7px}
+.suggestion,.imu{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:12px;color:var(--muted)}.suggestion{background:#fff6e8;border:1px solid #f1d7aa;border-radius:8px;padding:9px 11px;color:#6b4a12}.suggestion[hidden]{display:none}.imu b{color:var(--ink);font-weight:600}.imu button,.suggestion button{white-space:nowrap}
 details{font-size:13px;margin:18px 0 32px}summary{cursor:pointer;font-weight:600}details p,dialog p{margin:10px 0;max-width:92ch}
 dialog{width:min(92%,460px);padding:25px;color:var(--ink)}dialog::backdrop{background:#0a1f2a85}
 dialog input{border:1px dashed #84999f;border-radius:6px;padding:12px;width:100%}dialog p{font-size:14px}

@@ -89,6 +89,7 @@ integration test uses representative message layouts, not a running ROS graph.
 | Dropped samples | Independent per-pose removal probability | A perfect path still has zero matched error after loss. Report retention too. |
 | Accumulated drift | Constant velocity bias along X in cm/s | 5 cm/s over 40 s produces 2 m final error. |
 | Yaw misalignment | Rotation around the first estimate about Z | Yaw fitting removes a rigid rotation while preserving scale error. |
+| Vision outage | Inertial-only propagation for this many seconds in the middle of the run | With the ovss-imu-cal example noise, a 5 s outage ends about 0.8 m off (median), 1 s only a few centimetres. |
 | Claimed uncertainty | The estimate reports this per-axis standard deviation as its covariance | 4 cm claimed against 12 cm of noise gives mean NEES near 27 instead of 3. |
 
 ## Attitude and consistency
@@ -119,6 +120,32 @@ Two numbers need no external ground truth.
   began and reflects how fast error grows. With a reference it is a
   translation-only relative error; the lab picks up to three standard window
   lengths that fit twice into the run.
+
+## Vision outages from measured IMU noise
+
+**Vision outage** asks what a camera dropout costs with your IMU. The state is
+perfect when vision drops, so the result is a best case. Tilt, velocity and
+position errors then grow from the four Kalibr noise densities:
+
+```
+dθ' = n_g + b_g    dv' = dθ × f + n_a + b_a    dp' = dv
+```
+
+`f` is the specific force from the reference motion plus gravity. Tilt
+couples gravity into horizontal error, so error grows roughly as t^2.5: a
+test checks the median against g·σ_g·t^2.5/√20 per axis. When vision returns,
+the position and heading errors remain and later motion turns with the
+heading error. Load the YAML that
+[ovss-imu-cal](https://github.com/parall3led/ovss-imu-cal) writes from a
+stationary capture, or any Kalibr `imu.yaml`, with **Load YAML**.
+
+## Clock suggestion
+
+When the two speed profiles line up better at another clock shift, the lab
+offers it with the peak correlation and an **Apply** button. Speed is
+unaffected by rotation and translation, so the search works before any
+alignment. It smooths speed over one second, searches ±1 s and is never
+applied silently. Large drift or an outage distorts speed and can bias it.
 
 ## Held-out alignment and intervals
 

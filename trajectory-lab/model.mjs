@@ -1,7 +1,32 @@
 import { evaluate, readTum, multiply, aboutZ } from "../evaluation.mjs";
 import { closure, relativeDrift, quantile } from "./metrics.mjs";
 
-export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, claimed: 0, alignment: "none", fitWindow: 0, seed: 455 };
+export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, claimed: 0, outage: 0,
+  alignment: "none", fitWindow: 0, seed: 455 };
+
+// Kalibr continuous-time noise densities. The default is the example output
+// in the ovss-imu-cal README; load your own YAML from an Allan-deviation fit.
+export const defaultImu = {
+  label: "ovss-imu-cal example",
+  accelerometer_noise_density: 2.057220e-02,  // m/s²/√Hz
+  accelerometer_random_walk: 3.641831e-04,    // m/s³/√Hz
+  gyroscope_noise_density: 5.277385e-03,      // rad/s/√Hz
+  gyroscope_random_walk: 9.441613e-05,        // rad/s²/√Hz
+};
+const IMU_KEYS = ["accelerometer_noise_density", "accelerometer_random_walk",
+  "gyroscope_noise_density", "gyroscope_random_walk"];
+
+// Read the four noise densities from Kalibr imu.yaml or ovss-imu-cal output.
+export function parseImu(text, label = "IMU YAML") {
+  const imu = { label };
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.split("#")[0].match(/^\s*([a-z_]+)\s*:\s*([-+0-9.eE]+)\s*$/);
+    if (match && IMU_KEYS.includes(match[1])) imu[match[1]] = Number(match[2]);
+  }
+  for (const key of IMU_KEYS)
+    if (!(imu[key] > 0) || !Number.isFinite(imu[key])) throw Error("IMU YAML needs a positive " + key + ".");
+  return imu;
+}
 export const presets = {
   clock: { clock: 400 },
   noise: { noise: 12 },
@@ -9,6 +34,7 @@ export const presets = {
   drift: { drift: 6 },
   yaw: { yaw: 18 },
   claimed: { noise: 12, claimed: 4 },
+  outage: { outage: 5 },
 };
 
 // Attitude follows the direction of travel: yaw from the horizontal
@@ -83,6 +109,59 @@ export function readRecording(text) {
   return readTrack(text).points;
 }
 
+// Inertial-only error during a vision outage centred in the run. The state is
+// perfect when vision drops (a best case), then tilt, velocity and position
+// errors grow from white noise and bias random walk at the given densities:
+//   dθ' = n_g + b_g,   dv' = dθ × f + n_a + b_a,   dp' = dv,
+// with specific force f from the reference motion plus gravity along +Z.
+// When vision returns, the position and heading errors stay, so later motion
+// is offset and turned; roll, pitch and velocity are observable again.
+function outageErrors(source, seconds, imu, seed) {
+  const errors = new Array(source.length).fill(null);
+  if (!(seconds > 0)) return errors;
+  const t0 = source[0][0], span = source.at(-1)[0] - t0;
+  const start = t0 + Math.max(0, (span - seconds) / 2), end = start + seconds;
+  const uniform = random(seed ^ 0x9e3779b9);
+  const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+  const vec = () => [normal(), normal(), normal()];
+  const at = i => source[Math.max(0, Math.min(source.length - 1, i))];
+  const acceleration = i => {
+    const [a, b, c] = [at(i - 3), at(i), at(i + 3)];
+    const h1 = b[0] - a[0], h2 = c[0] - b[0];
+    if (!(h1 > 0 && h2 > 0)) return [0, 0, 0];
+    return [1, 2, 3].map(k => 2 * ((c[k] - b[k]) / h2 - (b[k] - a[k]) / h1) / (h1 + h2));
+  };
+  let theta = [0, 0, 0], bg = [0, 0, 0], ba = [0, 0, 0], v = [0, 0, 0], p = [0, 0, 0], last = null, stop = 0;
+  for (let i = 0; i < source.length; i++) {
+    const time = source[i][0];
+    if (time < start) continue;
+    if (time > end) {
+      // Vision tracks again, but in a frame turned by the heading error about
+      // where the outage ended, so later motion is rotated as well as offset.
+      const [pivot, now] = [source[stop], source[i]];
+      const dx = now[1] - pivot[1], dy = now[2] - pivot[2], c = Math.cos(theta[2]) - 1, s = Math.sin(theta[2]);
+      errors[i] = { position: [p[0] + c * dx - s * dy, p[1] + s * dx + c * dy, p[2]], heading: theta[2] };
+      continue;
+    }
+    stop = i;
+    if (last !== null) {
+      const dt = time - last, root = Math.sqrt(dt);
+      const a = acceleration(i), f = [a[0], a[1], a[2] + 9.80665];
+      const ng = vec(), na = vec(), wg = vec(), wa = vec();
+      theta = theta.map((x, k) => x + imu.gyroscope_noise_density * root * ng[k] + bg[k] * dt);
+      bg = bg.map((x, k) => x + imu.gyroscope_random_walk * root * wg[k]);
+      const tilt = [theta[1] * f[2] - theta[2] * f[1], theta[2] * f[0] - theta[0] * f[2], theta[0] * f[1] - theta[1] * f[0]];
+      const dv = tilt.map((x, k) => x * dt + imu.accelerometer_noise_density * root * na[k] + ba[k] * dt);
+      ba = ba.map((x, k) => x + imu.accelerometer_random_walk * root * wa[k]);
+      p = p.map((x, k) => x + (v[k] + dv[k] / 2) * dt);
+      v = v.map((x, k) => x + dv[k]);
+    }
+    last = time;
+    errors[i] = { position: p, heading: theta[2], tilt: theta, active: true };
+  }
+  return errors;
+}
+
 function random(seed) {
   let s = seed >>> 0;
   return () => {
@@ -102,8 +181,9 @@ export function simulate(source, options) {
   const variance = (claimed / 100) ** 2;
   const reported = claimed > 0 ? [variance, 0, 0, variance, 0, variance] : null;
   const [start, x0, y0] = source[0];
+  const inertial = outageErrors(source, options.outage || 0, options.imu || defaultImu, seed);
   const points = [];
-  for (const [time, x, y, z, attitude, covariance] of source) {
+  for (const [index, [time, x, y, z, attitude, covariance]] of source.entries()) {
     // Draw noise even for discarded samples so changing loss preserves shared observations.
     const sigma = noise / 100;
     // Drift along the source-frame X axis first, then yaw-rotate the full
@@ -128,8 +208,19 @@ export function simulate(source, options) {
       py + sigma * normal(),
       z + sigma * normal(),
     ];
+    let pose = attitude && (yaw ? multiply(turn, attitude) : attitude);
+    const lost = inertial[index];
+    if (lost) {
+      for (let k = 0; k < 3; k++) point[k + 1] += lost.position[k];
+      const [a, b, c] = lost.active ? lost.tilt : [0, 0, lost.heading];
+      const angle = Math.hypot(a, b, c);
+      if (pose && angle > 0) {
+        const s = Math.sin(angle / 2) / angle;
+        pose = multiply([a * s, b * s, c * s, Math.cos(angle / 2)], pose);
+      }
+    }
     const reportedCovariance = reported || covariance;
-    if (attitude || reportedCovariance) point.push(attitude && (yaw ? multiply(turn, attitude) : attitude));
+    if (pose || reportedCovariance) point.push(pose);
     if (reportedCovariance) point.push(reportedCovariance);
     if (drop() >= loss / 100) points.push(point);
   }
@@ -149,15 +240,18 @@ export function run(reference, source, settings, resets = []) {
     evaluate(estimate, reference, {maxGap: 0.1, resets: shifted}).rmse;
   // With a fit window, also report what a fit over the whole run would claim.
   const wholeRun = report.fitWindow ? evaluate(estimate, reference, {...options, fitWindow: 0}).rmse : report.rmse;
-  return { ...report, raw, wholeRun, settings: {...settings}, original: source.length,
+  const span = source.at(-1)[0] - source[0][0], lost = Math.min(settings.outage || 0, span);
+  const outage = lost > 0 ? [source[0][0] + (span - lost) / 2, source[0][0] + (span + lost) / 2]
+    .map(t => t + settings.clock / 1000) : null;
+  return { ...report, raw, wholeRun, outage, settings: {...settings}, original: source.length,
     retained: estimate.length / source.length, matchedFraction: report.matched / source.length,
     closure: closure(estimate, reference), drift: relativeDrift(report.samples) };
 }
 
-// RMSE across noise and loss seeds. One seed is one draw; this shows how much
+// RMSE across noise, loss and outage seeds. One seed is one draw; this shows how much
 // the headline number depends on it. Returns null without random effects.
 export function sweep(reference, source, settings, resets = [], count = 32) {
-  if (!settings.noise && !settings.loss) return null;
+  if (!settings.noise && !settings.loss && !settings.outage) return null;
   const values = [];
   for (let k = 0; k < count; k++) {
     try { values.push(score(reference, source, {...settings, seed: settings.seed + k}, resets).report.rmse); }

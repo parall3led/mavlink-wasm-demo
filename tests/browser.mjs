@@ -103,6 +103,17 @@ try {
   await page.goto(url + "trajectory-lab/index.html");
   await page.waitForSelector("#stats #rmse:not(:empty)");
   const preset = name => page.locator(".effect button").filter({hasText: name}).click();
+  await preset("Clock offset");
+  await page.waitForSelector("#suggestion:not([hidden])");
+  await page.click("#apply-offset");
+  assert.ok(Math.abs(Number(await page.inputValue("#clock"))) <= 10, "the suggestion undoes the 400 ms shift");
+  assert.ok(parseFloat(await page.textContent("#rmse")) < 0.02);
+  await preset("Vision outage");
+  assert.ok(parseFloat(await page.textContent("#rmse")) > 0.1);
+  await page.setInputFiles("#imu-file", {name: "imu.yaml", mimeType: "text/yaml", buffer: Buffer.from(
+    "accelerometer_noise_density: 2e-3\naccelerometer_random_walk: 3e-5\ngyroscope_noise_density: 2e-4\ngyroscope_random_walk: 2e-6\n")});
+  await page.getByText("imu.yaml").waitFor();
+  assert.ok(parseFloat(await page.textContent("#rmse")) < 0.05, "a better IMU drifts less");
   await preset("Dropped samples");
   assert.equal(await page.textContent("#rmse"), "0.000 m");
   assert.notEqual(await page.textContent("#kept"), "100.0%");
