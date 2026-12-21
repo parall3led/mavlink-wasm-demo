@@ -1,6 +1,7 @@
 import { evaluate, readTum, multiply, aboutZ } from "../evaluation.mjs";
+import { closure, relativeDrift, quantile } from "./metrics.mjs";
 
-export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, claimed: 0, alignment: "none", seed: 455 };
+export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, claimed: 0, alignment: "none", fitWindow: 0, seed: 455 };
 export const presets = {
   clock: { clock: 400 },
   noise: { noise: 12 },
@@ -135,14 +136,37 @@ export function simulate(source, options) {
   return points;
 }
 
-export function run(reference, source, settings, resets = []) {
+function score(reference, source, settings, resets) {
   const estimate = simulate(source, settings);
   const shifted = resets.map(t => t + settings.clock / 1000);
-  const report = evaluate(estimate, reference, { alignment: settings.alignment, maxGap: 0.1, resets: shifted });
+  const options = { alignment: settings.alignment, maxGap: 0.1, resets: shifted, fitWindow: settings.fitWindow || 0 };
+  return { estimate, shifted, options, report: evaluate(estimate, reference, options) };
+}
+
+export function run(reference, source, settings, resets = []) {
+  const { estimate, shifted, options, report } = score(reference, source, settings, resets);
   const raw = settings.alignment === "none" ? report.rmse :
     evaluate(estimate, reference, {maxGap: 0.1, resets: shifted}).rmse;
-  return { ...report, raw, settings: {...settings}, original: source.length,
-    retained: estimate.length / source.length, matchedFraction: report.matched / source.length };
+  // With a fit window, also report what a fit over the whole run would claim.
+  const wholeRun = report.fitWindow ? evaluate(estimate, reference, {...options, fitWindow: 0}).rmse : report.rmse;
+  return { ...report, raw, wholeRun, settings: {...settings}, original: source.length,
+    retained: estimate.length / source.length, matchedFraction: report.matched / source.length,
+    closure: closure(estimate, reference), drift: relativeDrift(report.samples) };
+}
+
+// RMSE across noise and loss seeds. One seed is one draw; this shows how much
+// the headline number depends on it. Returns null without random effects.
+export function sweep(reference, source, settings, resets = [], count = 32) {
+  if (!settings.noise && !settings.loss) return null;
+  const values = [];
+  for (let k = 0; k < count; k++) {
+    try { values.push(score(reference, source, {...settings, seed: settings.seed + k}, resets).report.rmse); }
+    catch { /* a seed can drop every matched pose at extreme loss */ }
+  }
+  if (values.length < 2) return null;
+  values.sort((a, b) => a - b);
+  return { count: values.length, low: quantile(values, 0.025), median: quantile(values, 0.5),
+    high: quantile(values, 0.975) };
 }
 
 export function locate(samples, time) {

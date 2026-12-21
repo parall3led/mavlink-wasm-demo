@@ -111,7 +111,11 @@ try {
   await page.selectOption("#alignment", "yaw");
   assert.equal(await page.textContent("#rmse"), "0.000 m");
   assert.equal(await page.textContent("#rotation"), "0.00 ° RMS");
+  await page.selectOption("#window", "5");
+  assert.equal(await page.textContent("#rmse"), "0.000 m");
+  assert.match(await page.textContent("#note"), /held-out poses scored/);
   await preset("Claimed uncertainty");
+  await page.waitForFunction(() => /seeds/.test(document.querySelector("#interval").textContent));
   assert.ok(parseFloat(await page.textContent("#nees")) > 20, "4 cm claimed against 12 cm noise is overconfident");
   assert.ok(await page.isVisible("#inside"));
   await page.click("#play");
@@ -130,7 +134,8 @@ try {
   const lab = JSON.parse(await readFile(await (await exported).path(), "utf8"));
   assert.equal(lab.model, "trajectory-lab/1");
   assert.equal(lab.matched, 3);
-  assert.ok(await page.isHidden("#quality"));
+  assert.ok(await page.isHidden("#rotation"));
+  assert.match(await page.textContent("#gap"), /^2\.000 m/);
   const odometry = path.join(root, "tests/fixtures/odometry_pymavlink.bin");
   const importOdometry = async () => {
     await page.click("#load");

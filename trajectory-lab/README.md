@@ -106,6 +106,36 @@ VIO covariance for global position grows without bound in its unobservable
 directions, so read NEES against the alignment used. The samples are
 correlated in time, so the 95% figure is descriptive, not a hypothesis test.
 
+## Scoring without motion capture
+
+Two numbers need no external ground truth.
+
+- **End-to-start gap.** Start and end a run on the same taped mark. The
+  distance between the estimate's last and first positions is accumulated
+  drift, also shown as a share of the path length. Import the estimate alone;
+  the lab uses it as its own reference.
+- **Drift per distance.** The mean relative position error over windows of
+  travelled distance, as a share of that distance. It ignores where the run
+  began and reflects how fast error grows. With a reference it is a
+  translation-only relative error; the lab picks up to three standard window
+  lengths that fit twice into the run.
+
+## Held-out alignment and intervals
+
+A yaw and translation fit over the whole run sees the errors it is then
+scored on, and it can bend a drifting path toward the reference. **Fit on
+first N s** fits each segment on its opening seconds only, the way a filter
+fixes its frame after initialization, and scores the remaining poses. The
+note reports what a whole-run fit would have claimed. On the demo with 6 cm/s
+drift and a 10° yaw offset, the whole-run fit reports about 0.69 m and the
+5-second fit 1.7 m.
+
+A single seed is a single draw. With noise or loss on, the range under RMSE
+comes from rerunning the experiment on up to 32 seeds. Otherwise it is a
+moving-block bootstrap with 2-second blocks. Consecutive errors are strongly
+correlated, so resampling single poses would give a range several times too
+narrow. Either range describes variability, not systematic error.
+
 These are output perturbations. They do not model raw IMU noise propagation or
 run the VIO filter again. The simulator rotates first, adds drift and noise,
 shifts timestamps and discards poses using a separate random sequence.

@@ -23,15 +23,20 @@
       <label class="fit">Fit to reference
         <select id="alignment"><option value="none">No alignment</option><option value="origin">Match first position</option><option value="yaw">Fit yaw + translation</option></select>
       </label>
+      <label class="fit" title="Fit only on the start of each segment, as a filter fixes its frame after initialization, and score the rest. A fit over the whole run sees the errors it is scored on.">Fit on
+        <select id="window"><option value="0">Whole run</option><option value="2">First 2 s, score the rest</option><option value="5">First 5 s, score the rest</option><option value="10">First 10 s, score the rest</option></select>
+      </label>
       <div id="note"></div>
     </aside>
     <section class="results">
       <div id="stats">
-        <div>3D RMSE<b id="rmse"></b></div><div>95th percentile<b id="p95"></b></div>
+        <div>3D RMSE<b id="rmse"></b><span class="range" id="interval"></span></div><div>95th percentile<b id="p95"></b></div>
         <div>Retained<b id="kept"></b></div><div>Matched<b id="matched"></b></div>
       </div>
       <div id="quality" class="stats" hidden>
-        <div>Attitude error<b id="rotation"></b></div><div title="Normalized estimation error squared, 3 degrees of freedom. An honest covariance averages 3.">Mean NEES<b id="nees"></b></div>
+        <div>Attitude error<b id="rotation"></b></div>
+        <div title="Distance between the estimate's last and first positions, as a share of the reference path. Measures drift without ground truth when a run starts and ends on the same mark.">End-to-start gap<b id="gap"></b></div>
+        <div title="Mean relative position error over windows of travelled distance, as a share of the distance. Ignores where the run began.">Drift per distance<b id="drift-rate"></b><span class="range" id="drift-windows"></span></div><div title="Normalized estimation error squared, 3 degrees of freedom. An honest covariance averages 3.">Mean NEES<b id="nees"></b></div>
         <div title="Share of matched poses inside the estimate's own 95% covariance ellipsoid. An honest covariance gives about 95%.">Inside 95% ellipsoid<b id="inside"></b></div><div>Segments<b id="segments"></b></div>
       </div>
       <div id="error" role="alert" hidden></div>
@@ -53,6 +58,8 @@
     <p>Offsets shift estimate timestamps before matching. Reference positions are linearly interpolated only across gaps up to 100 ms. Exact matches are retained. Use synchronized clocks with the same time origin, axis directions and physical origin.</p>
     <p>Noise is independent Gaussian position noise per axis. Loss removes samples independently. Drift adds a constant X velocity. Yaw rotates about the first position. Noise and loss use separate deterministic sequences. These perturbations act on estimated positions. They do not rerun a sensor fusion filter.</p>
     <p>Attitude error is the rotation angle between the fitted estimate attitude and the reference, slerp-interpolated, when both carry quaternions. NEES uses the estimate's position covariance, rotated by the yaw fit, with three degrees of freedom. The dashed line on the error trace is the radius of the 95% covariance ellipsoid along the error direction, so error above it means NEES above 7.81. Estimator resets split the run into segments that are fitted separately.</p>
+    <p>With a fit window, each segment is fitted on its first seconds only and the remaining poses are scored, so the fit cannot absorb the error it is judged on. The note compares the result with a whole-run fit. End-to-start gap needs no reference: start and end a run on the same mark and it measures accumulated drift. Drift per distance averages the relative error over windows of travelled reference distance.</p>
+    <p>The range under RMSE comes from 32 noise and loss seeds when those effects are on. Otherwise it is a moving-block bootstrap with 2-second blocks, which keeps the strong correlation between consecutive errors. It describes variability within this run and cannot reveal a systematic error.</p>
     <p>3D RMSE and nearest-rank P95 use matched samples after the selected fit. Fitting never changes scale. Retained is the share surviving simulated loss. Matched counts usable pairs out of all original estimates. Compare coverage along with errors. Projected paths break at gaps over 100 ms. The chart may decimate long runs. Metrics use all matches.</p>
     <p>JSON includes source positions, experiment settings, fit, timing and per-pair errors. It may contain private location data. Processing stays on this device.</p>
   </details>

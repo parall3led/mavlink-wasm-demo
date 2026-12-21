@@ -3,7 +3,7 @@
 // import without fetching anything.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8");
-const js = ["evaluation.mjs", "trajectory-lab/model.mjs", "trajectory-lab/lab.mjs"]
+const js = ["evaluation.mjs", "trajectory-lab/metrics.mjs", "trajectory-lab/model.mjs", "trajectory-lab/lab.mjs"]
   .map(name => read(name).replace(/^import .*;$/gm, "").replace(/^export /gm, ""))
   .join("\n");
 const wasm = readFileSync(new URL("../mavlink_wasm.wasm", import.meta.url)).toString("base64");

@@ -68,4 +68,4 @@ lab-offline:
 lab-test: lab-offline $(TUM_BIN)
 	$(CXX) $(CXXFLAGS) tests/csv_adapter.cpp -o build/csv_adapter
 	node tests/adapter.mjs
-	node --test tests/lab.mjs tests/odometry.mjs
+	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs
