@@ -88,3 +88,44 @@ gyroscope_random_walk:       9.441613e-05`, "test");
   assert.throws(() => parseImu("gyroscope_noise_density: 1e-3"), /accelerometer_noise_density/);
   assert.equal(run(track, track, {...neutral, outage, imu}).rmse > 0, true);
 });
+
+test("the closed-form outage law matches the simulation under its own assumptions", async () => {
+  const { outageLaw, outageRadius, outageCoverage, outageHold, defaultImu: imu } = await import("../trajectory-lab/model.mjs");
+  // At rest, so specific force is g along Z, the law's exact setting.
+  const still = Array.from({length: 1201}, (_, i) => [i / 30, 0, 0, 0]);
+  const outage = 5, seeds = 1500;
+  let horizontal = 0, vertical = 0, inside = 0;
+  const law = outageLaw(imu, outage), radius = outageRadius(imu, outage);
+  for (let seed = 0; seed < seeds; seed++) {
+    const points = simulate(still, {...neutral, outage, seed, imu});
+    const [, x, y, z] = points[Math.round(22.5 * 30)];  // the last IMU-only pose
+    horizontal += (x * x + y * y) / 2;
+    vertical += z * z;
+    inside += Math.hypot(x, y, z) <= radius;
+  }
+  assert.ok(Math.abs(Math.sqrt(horizontal / seeds) / law.horizontal - 1) < 0.05, `horizontal ${Math.sqrt(horizontal / seeds)} vs ${law.horizontal}`);
+  assert.ok(Math.abs(Math.sqrt(vertical / seeds) / law.vertical - 1) < 0.06, `vertical ${Math.sqrt(vertical / seeds)} vs ${law.vertical}`);
+  assert.ok(Math.abs(inside / seeds - 0.95) < 0.018, `coverage ${inside / seeds}`);
+  // The quantile machinery is self-consistent.
+  assert.ok(Math.abs(outageCoverage(imu, outage, radius) - 0.95) < 1e-9);
+  const hold = outageHold(imu, 0.1);
+  assert.ok(Math.abs(outageRadius(imu, hold) - 0.1) < 1e-6);
+  // Horizontal-only limit: with no accelerometer noise the radius is Rayleigh, 2.4477 sigma.
+  const gyroOnly = {...imu, accelerometer_noise_density: 1e-30, accelerometer_random_walk: 1e-30};
+  const ratio = outageRadius(gyroOnly, outage) / outageLaw(gyroOnly, outage).horizontal;
+  assert.ok(Math.abs(ratio - Math.sqrt(-2 * Math.log(0.05))) < 1e-6, `Rayleigh ${ratio}`);
+});
+
+test("the offline build's inlined module parses", async () => {
+  const { readFileSync, writeFileSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const html = readFileSync(new URL("../build/trajectory-lab.html", import.meta.url), "utf8");
+  const module = html.match(/<script type="module">\n([\s\S]*?)\n<\/script>/)[1];
+  assert.doesNotMatch(module, /^import\b/m, "imports must be stripped when inlining");
+  const dir = mkdtempSync(tmpdir() + "/offline-");
+  try {
+    writeFileSync(dir + "/lab.mjs", module);
+    execFileSync(process.execPath, ["--check", dir + "/lab.mjs"], { stdio: "pipe" });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

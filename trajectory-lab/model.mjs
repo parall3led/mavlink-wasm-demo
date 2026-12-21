@@ -109,6 +109,63 @@ export function readRecording(text) {
   return readTrack(text).points;
 }
 
+// Closed-form inertial drift from a perfect state, proved in
+// proofs/inertial_drift.py: standard deviation of position error per
+// horizontal axis and along Z after t seconds of IMU-only navigation, for
+// small angles and specific force g along Z.
+export function outageLaw(imu, t) {
+  const g = 9.80665;
+  const vertical = imu.accelerometer_noise_density ** 2 * t ** 3 / 3 + imu.accelerometer_random_walk ** 2 * t ** 5 / 20;
+  const horizontal = vertical + g * g * (imu.gyroscope_noise_density ** 2 * t ** 5 / 20 +
+    imu.gyroscope_random_walk ** 2 * t ** 7 / 252);
+  return { horizontal: Math.sqrt(horizontal), vertical: Math.sqrt(vertical) };
+}
+
+// Probability that the 3D error after t seconds is within r. The horizontal
+// part is Rayleigh and the vertical Gaussian, so
+//   P(R <= r) = integral over |z| <= r/s_v of phi(z) (1 - exp(-(r² - s_v² z²) / (2 s_h²))) dz,
+// done here with Simpson's rule.
+export function outageCoverage(imu, t, r) {
+  const { horizontal: h, vertical: v } = outageLaw(imu, t);
+  if (!(r > 0)) return 0;
+  if (!(h > 0)) return 1;
+  if (!(v > 1e-12 * h)) return 1 - Math.exp(-r * r / (2 * h * h));
+  const top = Math.min(r / v, 9), n = 200, step = 2 * top / n;
+  let sum = 0;
+  for (let i = 0; i <= n; i++) {
+    const z = -top + i * step;
+    const f = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) *
+      (1 - Math.exp(-Math.max(0, r * r - v * v * z * z) / (2 * h * h)));
+    sum += f * (i === 0 || i === n ? 1 : i % 2 ? 4 : 2);
+  }
+  return Math.min(1, sum * step / 3);
+}
+
+// Radius that holds `level` of the 3D error after t seconds, by bisection.
+export function outageRadius(imu, t, level = 0.95) {
+  if (!(t > 0)) return 0;
+  const { horizontal, vertical } = outageLaw(imu, t);
+  let low = 0, high = 4 * Math.hypot(horizontal, vertical) + 1e-12;
+  while (outageCoverage(imu, t, high) < level) high *= 2;
+  for (let i = 0; i < 60; i++) {
+    const mid = (low + high) / 2;
+    if (outageCoverage(imu, t, mid) < level) low = mid; else high = mid;
+  }
+  return high;
+}
+
+// Longest IMU-only stretch whose error stays within `tolerance` metres with
+// the given probability. The radius grows monotonically with t.
+export function outageHold(imu, tolerance, level = 0.95) {
+  let low = 0, high = 1;
+  while (outageRadius(imu, high, level) < tolerance && high < 3600) high *= 2;
+  for (let i = 0; i < 50; i++) {
+    const mid = (low + high) / 2;
+    if (outageRadius(imu, mid, level) < tolerance) low = mid; else high = mid;
+  }
+  return low;
+}
+
 // Inertial-only error during a vision outage centred in the run. The state is
 // perfect when vision drops (a best case), then tilt, velocity and position
 // errors grow from white noise and bias random walk at the given densities:

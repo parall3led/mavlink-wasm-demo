@@ -13,7 +13,7 @@ make proofs            # or: python3 proofs/run.py
 | --- | --- | --- |
 | `yaw_alignment.py` | The yaw-and-translation fit, psi = atan2(C, D) and t = q̄ − R p̄, is the unique global least-squares minimizer of the 4-DOF alignment cost when hypot(C, D) > 0. | `fit()` in `evaluation.mjs` |
 | `covariance.py` | The rotated covariance entries are R C Rᵀ, the Cholesky formulas recover L from C = L Lᵀ, the forward substitution gives eᵀC⁻¹e, and the plotted bound is the 95% ellipsoid radius along the error. | `nees()` in `evaluation.mjs` |
-| `inertial_drift.py` | From a perfect start, inertial-only position error per horizontal axis has variance g²σ_g²t⁵/20 + g²σ_bg²t⁷/252 + σ_a²t³/3 + σ_ba²t⁵/20, and the vertical axis σ_a²t³/3 + σ_ba²t⁵/20. The 95% horizontal radius is 2.4477 σ_h. | The vision outage model, `outageErrors()` in `trajectory-lab/model.mjs`, which `tests/metrics.mjs` checks against it |
+| `inertial_drift.py` | From a perfect start, inertial-only position error per horizontal axis has variance g²σ_g²t⁵/20 + g²σ_bg²t⁷/252 + σ_a²t³/3 + σ_ba²t⁵/20, and the vertical axis σ_a²t³/3 + σ_ba²t⁵/20. The 95% horizontal radius is 2.4477 σ_h. | `outageLaw()`, `outageRadius()` and `outageHold()` in `trajectory-lab/model.mjs`; `tests/metrics.mjs` checks them against 1,500 simulated outages |
 | `constants.py` | `CHI2_3DOF_95` is the 95% quantile of chi-square with 3 degrees of freedom to 1e-14. | `evaluation.mjs` |
 
 Two numerical checks complement them in `tests/eskf_test.cpp`:

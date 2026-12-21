@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8");
 const js = ["evaluation.mjs", "trajectory-lab/metrics.mjs", "trajectory-lab/model.mjs", "trajectory-lab/lab.mjs"]
-  .map(name => read(name).replace(/^import .*;$/gm, "").replace(/^export /gm, ""))
+  .map(name => read(name).replace(/^import\b[^;]*;/gm, "").replace(/^export /gm, ""))
   .join("\n");
 const embed = name => {
   const binary = readFileSync(new URL(`../${name}_wasm.wasm`, import.meta.url)).toString("base64");
