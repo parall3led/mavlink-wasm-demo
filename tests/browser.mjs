@@ -134,10 +134,17 @@ try {
   await page.click("#play");
   await page.selectOption("#plane", "XZ");
   await page.click("#load");
-  await page.click("#example");
+  await page.click("#run-filter");
   await page.locator("#meta", {hasText: "error-state Kalman filter"}).waitFor();
   const nees = parseFloat(await page.textContent("#nees"));
-  assert.ok(nees > 2 && nees < 6, `filter example NEES ${nees}`);
+  assert.ok(nees > 2 && nees < 6, `filter NEES ${nees}`);
+  await page.click("#load");
+  await page.fill("#f-tuning", "0.25");
+  await page.click("#run-filter");
+  await page.locator("#meta", {hasText: "assumes 0.25× IMU noise"}).waitFor();
+  const greedy = parseFloat(await page.textContent("#nees"));
+  // The lab still holds the quiet IMU YAML loaded above, so fixes dominate and the gap is smaller.
+  assert.ok(greedy > 1.3 * nees, `an overconfident filter: ${greedy} vs ${nees}`);
   await page.click("#load");
   await page.setInputFiles("#ref", {
     name: "sample.csv", mimeType: "text/csv",
@@ -167,6 +174,9 @@ try {
   await page.waitForSelector("#rmse:not(:empty)");
   await preset("Sensor noise");
   await importOdometry();
+  await page.click("#load");
+  await page.click("#run-filter");
+  await page.locator("#meta", {hasText: "error-state Kalman filter"}).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log("Playback, controls, profiles, and local file recovery passed");

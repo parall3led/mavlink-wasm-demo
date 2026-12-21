@@ -1,4 +1,4 @@
-import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTicks, defaultImu, parseImu } from "./model.mjs";
+import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTicks, defaultImu, parseImu, runFilter } from "./model.mjs";
 import { rmseInterval, suggestOffset } from "./metrics.mjs";
 import { decodeTrack } from "../evaluation.mjs";
 
@@ -350,23 +350,23 @@ window.addEventListener("resize",render);
 
 el("load").onclick=()=>{el("problem").textContent="";el("files").reset();el("importer").showModal();};
 el("close").onclick=()=>el("importer").close();
-// The WASM parser loads only when a MAVLink recording is imported.
-let parser;
-function mavlink() {
-  return parser ??= new Promise((resolve, reject) => {
+// WebAssembly modules load on first use. The offline build embeds them.
+const modules = {};
+function wasm(name, factory, label) {
+  return modules[name] ??= new Promise((resolve, reject) => {
     const start = () => {
-      const binary = window.MAVLINK_WASM_BASE64;
-      resolve(window.createMavlinkModule(binary ?
-        {wasmBinary: Uint8Array.from(atob(binary), c => c.charCodeAt(0))} : {}));
+      const binary = window[name.toUpperCase() + "_WASM_BASE64"];
+      resolve(window[factory](binary ? {wasmBinary: Uint8Array.from(atob(binary), c => c.charCodeAt(0))} : {}));
     };
-    if (window.createMavlinkModule) return start();
+    if (window[factory]) return start();
     const script = document.createElement("script");
-    script.src = new URL("../mavlink_wasm.js", location.href).href;
+    script.src = new URL("../" + name + "_wasm.js", location.href).href;
     script.onload = start;
-    script.onerror = () => { parser = null; reject(Error("Could not load the MAVLink parser.")); };
+    script.onerror = () => { delete modules[name]; reject(Error("Could not load the " + label + ".")); };
     document.head.append(script);
   });
 }
+const mavlink = () => wasm("mavlink", "createMavlinkModule", "MAVLink parser");
 async function read(file) {
   if(file.size>16*1024*1024) throw Error("Each recording must fit within 16 MiB.");
   if(!/\.(bin|tlog|mavlink)$/i.test(file.name)) return {...readTrack(await file.text()), origin:""};
@@ -375,16 +375,21 @@ async function read(file) {
   if(track.points.length>50000) throw Error("Use 3 to 50,000 poses.");
   return {...track, origin: track.message+(track.failed?", "+track.failed+" failed poses excluded":"")};
 }
-// The filter example: eskf_sim with a 5 s fix outage, scored against its truth.
-el("example").hidden=location.protocol==="file:";
-el("example").onclick=async()=>{
+// Run the error-state Kalman filter in the browser against its own truth,
+// with the IMU noise loaded in the lab.
+el("run-filter").onclick=async()=>{
   try {
-    const fetchText=async name=>{const r=await fetch(new URL("../examples/"+name,location.href));if(!r.ok)throw Error("Could not load "+name+".");return r.text();};
-    const [truth,estimate]=await Promise.all(["eskf_truth.tum","eskf_outage.txt"].map(fetchText));
-    const a=readTrack(truth), b=readTrack(estimate);
-    run(a.points,b.points,neutral,b.resets);
-    reference=a.points; source=b.points; resets=b.resets; origin="error-state Kalman filter, 5 s fix outage";
-    names=["eskf_truth.tum","eskf_outage.txt"];
+    const value=id=>el(id).valueAsNumber;
+    const options={fixRate:value("f-rate"),fixSigma:value("f-sigma")/100,outage:value("f-outage"),
+      tuning:value("f-tuning"),seed:value("f-seed"),imu};
+    if(!(options.fixRate>=0.5&&options.fixRate<=200&&options.fixSigma>0&&options.outage>=0&&options.outage<=30&&
+         options.tuning>0&&Number.isInteger(options.seed)&&options.seed>=0))
+      throw Error("Use 0.5 to 200 Hz fixes, a positive noise, an outage up to 30 s and a whole seed.");
+    const result=runFilter(await wasm("eskf","createEskfModule","filter"),options);
+    reference=result.truth; source=result.estimate; resets=[];
+    origin="error-state Kalman filter · "+options.fixRate+" Hz fixes"+(options.outage?" · "+options.outage+" s outage":"")+
+      (options.tuning!==1?" · assumes "+options.tuning+"× IMU noise":"");
+    names=["Filter truth","Filter estimate"];
     settings={...neutral};active="";
     el("importer").close();refresh();
   } catch(e) { el("problem").textContent=e.message; }

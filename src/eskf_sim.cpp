@@ -3,7 +3,10 @@
 //
 // Usage:
 //   eskf_sim [--seed N] [--outage START:END] [--fix-rate HZ] [--fix-sigma M]
-//            [--duration S] [--rate HZ] truth.tum estimate.txt
+//            [--duration S] [--rate HZ] [--tuning K] truth.tum estimate.txt
+//
+// --tuning K makes the filter assume K times the true IMU noise densities.
+// Below 1 it is overconfident and NEES rises above 3; above 1 it is cautious.
 //
 // truth.tum gets `t x y z qx qy qz qw` rows. estimate.txt uses the 20-column
 // OpenVINS ov_eval form with the filter's orientation and position covariance,
@@ -35,13 +38,15 @@ int main(int argc, char** argv) {
         } else if (arg == "--fix-rate" && more) o.fix_rate = std::atof(argv[++i]);
         else if (arg == "--fix-sigma" && more) o.fix_sigma = std::atof(argv[++i]);
         else if (arg == "--duration" && more) o.duration = std::atof(argv[++i]);
+        else if (arg == "--tuning" && more) o.tuning = std::atof(argv[++i]);
         else if (arg == "--rate" && more) o.output_every = std::max(1, static_cast<int>(o.imu_rate / std::atof(argv[++i])));
         else if (found < 2 && arg.rfind("--", 0) != 0) paths[found++] = argv[i];
         else { found = -1; break; }
     }
-    if (found != 2 || !(o.fix_rate > 0 && o.fix_rate <= o.imu_rate) || !(o.fix_sigma > 0) || !(o.duration > 1)) {
+    if (found != 2 || !(o.fix_rate > 0 && o.fix_rate <= o.imu_rate) || !(o.fix_sigma > 0) || !(o.duration > 1) ||
+        !(o.tuning > 0)) {
         std::fprintf(stderr, "usage: %s [--seed N] [--outage START:END] [--fix-rate HZ] [--fix-sigma M] "
-                             "[--duration S] [--rate HZ] truth.tum estimate.txt\n", argv[0]);
+                             "[--duration S] [--rate HZ] [--tuning K] truth.tum estimate.txt\n", argv[0]);
         return 2;
     }
     FILE* truth = std::fopen(paths[0], "w");

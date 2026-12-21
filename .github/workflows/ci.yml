@@ -45,7 +45,7 @@ jobs:
 
       - name: Verify served assets exist with non-zero size
         run: |
-          for f in mavlink_wasm.js mavlink_wasm.wasm stream_figure8.bin stream_waypoints.bin stream_hover.bin index.html replay.js evaluation.mjs workbench.mjs main.js style.css; do
+          for f in mavlink_wasm.js mavlink_wasm.wasm eskf_wasm.js eskf_wasm.wasm stream_figure8.bin stream_waypoints.bin stream_hover.bin index.html replay.js evaluation.mjs workbench.mjs main.js style.css; do
             test -s "$f" || { echo "missing or empty: $f"; exit 1; }
             printf '%-24s %s bytes\n' "$f" "$(stat -c%s "$f")"
           done
@@ -77,6 +77,8 @@ jobs:
             diagnostics.js
             mavlink_wasm.js
             mavlink_wasm.wasm
+            eskf_wasm.js
+            eskf_wasm.wasm
             stream_*.bin
             docs/screenshot.png
           retention-days: 7
