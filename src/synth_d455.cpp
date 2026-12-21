@@ -15,7 +15,9 @@
 // the OpenVINS static initializer fire (it waits for an accelerometer jolt
 // after a still window), 1 s still, the motion, and 3 s still at the end:
 //   still    after the shake, --hold seconds (default 60) still
-//   loop     a closed rounded loop of --length metres back onto the start pose
+//   loop     a closed rounded loop of --length metres back onto the start pose;
+//            --pause S stops S seconds on a mark halfway round, straight across
+//            from the start (the "mark" distance in the summary)
 //   line     a straight --length metres (default 10) along the floor
 //   outage   the loop with the lens covered for --cover seconds halfway
 //
@@ -219,6 +221,7 @@ struct Options {
     double still = 3;             // seconds still at each end
     double hold = 60;             // seconds still after the shake on the still route
     double cover = 2;             // seconds of covered lens on the outage route
+    double pause = 0;             // loop only: seconds stopped on a mark halfway round
     double height = 1.25;         // camera height above the floor, m
     double pitch = 7 * kPi / 180; // camera nose down
     double fps = 30, imu_rate = 200, t0 = 1000;
@@ -249,11 +252,16 @@ public:
             }
             A_ = length_ / per, B_ = A_ / kAspect;
             total_ = 2 * kPi;
-            motion_ = length_ / o.speed + kRamp;
+            if (o.pause > 0) {
+                if (r != "loop") throw std::runtime_error("--pause applies to the loop route");
+                legs_ = 2;
+            }
+            leg_ = length_ / legs_ / o.speed + kRamp;
+            motion_ = legs_ * leg_ + (legs_ - 1) * o.pause;
         } else if (r == "line") {
             length_ = o.length > 0 ? o.length : 10;
             total_ = length_;
-            motion_ = length_ / o.speed + kRamp;
+            leg_ = motion_ = length_ / o.speed + kRamp;
         } else if (r == "still") {
             motion_ = o.hold;
         } else {
@@ -263,6 +271,8 @@ public:
     }
     double duration() const { return duration_; }
     double length() const { return length_; }
+    // Straight-line distance from the start to the halfway mark (loops).
+    double mark() const { return legs_ > 1 ? 2 * A_ : 0; }
     // The covered-lens window in route time, or an empty one.
     std::pair<double, double> covered() const {
         if (o_.route != "outage") return {0, 0};
@@ -283,14 +293,20 @@ public:
         const double tau = t - start();  // time since motion began
         double progress = 0, walking = 0;
         if (o_.route != "still") {
-            const double V = total_ / (motion_ - kRamp);
-            if (tau <= 0) progress = 0;
-            else if (tau < kRamp) progress = V * kRamp * smooth_integral(tau / kRamp), walking = smooth(tau / kRamp);
-            else if (tau < motion_ - kRamp) progress = V * (tau - kRamp / 2), walking = 1;
-            else if (tau < motion_)
-                progress = total_ - V * kRamp * smooth_integral((motion_ - tau) / kRamp),
-                walking = smooth((motion_ - tau) / kRamp);
-            else progress = total_;
+            // One leg, or two separated by the pause: each ramps up, cruises and ramps down.
+            const double share = total_ / legs_, V = share / (leg_ - kRamp);
+            double x = tau, base = 0;
+            if (legs_ > 1 && tau > leg_) {
+                base = share;
+                x = tau - leg_ - o_.pause;
+            }
+            if (x <= 0) progress = base;
+            else if (x < kRamp) progress = base + V * kRamp * smooth_integral(x / kRamp), walking = smooth(x / kRamp);
+            else if (x < leg_ - kRamp) progress = base + V * (x - kRamp / 2), walking = 1;
+            else if (x < leg_)
+                progress = base + share - V * kRamp * smooth_integral((leg_ - x) / kRamp),
+                walking = smooth((leg_ - x) / kRamp);
+            else progress = base + share;
         }
         V3 p{0, 0, o_.height};
         double heading = 0;
@@ -328,7 +344,8 @@ private:
                 B * (std::cos(u) + 3 * kK * std::cos(3 * u)) / (1 - kK), 0};
     }
     Options o_;
-    double length_ = 0, A_ = 0, B_ = 0, total_ = 0, motion_ = 0, duration_ = 0;
+    double length_ = 0, A_ = 0, B_ = 0, total_ = 0, motion_ = 0, leg_ = 0, duration_ = 0;
+    int legs_ = 1;
 };
 
 // Angular velocity in the IMU frame and specific force in the IMU frame, by
@@ -494,6 +511,7 @@ int run(int argc, char **argv) {
         else if (a == "--speed") o.speed = arg_number(i, argc, argv);
         else if (a == "--hold") o.hold = arg_number(i, argc, argv);
         else if (a == "--cover") o.cover = arg_number(i, argc, argv);
+        else if (a == "--pause") o.pause = arg_number(i, argc, argv);
         else if (a == "--imu-rate") o.imu_rate = arg_number(i, argc, argv);
         else if (a == "--fps") o.fps = arg_number(i, argc, argv);
         else if (a == "--imu-noise-scale") o.imu_noise = arg_number(i, argc, argv);
@@ -508,7 +526,7 @@ int run(int argc, char **argv) {
             std::fprintf(stderr,
                          "synth_d455 --imucam CHAIN.yaml --imu IMU.yaml [--config ESTIMATOR.yaml]\n"
                          "           [--route still|loop|line|outage] [--length M] [--speed M/S] [--hold S]\n"
-                         "           [--cover S] [--seed N] [--room-seed N] [--truth TRUTH.tum] [--out RUN.ovss]\n"
+                         "           [--cover S] [--pause S] [--seed N] [--room-seed N] [--truth TRUTH.tum] [--out RUN.ovss]\n"
                          "           [--rotation-error-deg D] [--position-error-cm C] [--time-error-ms T]\n"
                          "           [--focal-error-pct P] [--imu-noise-scale S] [--no-images]\n"
                          "           [--imu-rate HZ (200)] [--fps HZ (30)]\n");
@@ -620,10 +638,10 @@ int run(int argc, char **argv) {
     if (out != stdout) std::fclose(out);
     if (truth) std::fclose(truth);
     std::fprintf(stderr,
-                 "{\"route\":\"%s\",\"duration\":%.3f,\"length\":%.3f,\"frames\":%ld,\"imu\":%ld,\"t0\":%.3f,"
+                 "{\"route\":\"%s\",\"duration\":%.3f,\"length\":%.3f,\"mark\":%.6f,\"frames\":%ld,\"imu\":%ld,\"t0\":%.3f,"
                  "\"covered\":[%.3f,%.3f],\"td\":%.6f,\"rotation_error_deg\":%g,\"position_error_cm\":%g,"
                  "\"time_error_ms\":%g,\"focal_error_pct\":%g}\n",
-                 o.route.c_str(), end, route.length(), k, i, o.t0, cover.first ? o.t0 + cover.first : 0,
+                 o.route.c_str(), end, route.length(), route.mark(), k, i, o.t0, cover.first ? o.t0 + cover.first : 0,
                  cover.second ? o.t0 + cover.second : 0, c.td, o.rot_error_deg, o.pos_error_cm, o.td_error_ms,
                  o.focal_error_pct);
     return 0;

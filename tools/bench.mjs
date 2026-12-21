@@ -10,6 +10,8 @@
 // Repeats share a name up to a final _a/_b/_1/_2. Options:
 //   --imu FILE          Kalibr IMU YAML for the outage law (default: the lab's example IMU)
 //   --line-length M     true length of line runs without one in the name (default 10)
+//   --mark GROUP=M      loops with a stop on a second mark halfway round, M metres
+//                       straight across from the start X: scale from the loop itself
 //   --truth SUFFIX      rehearsal only: compare with RUN minus its extension plus SUFFIX
 //   --unit, --calibration, --config   text for the session record columns
 //   --json              machine-readable output
@@ -58,13 +60,50 @@ export function settledStart(points) {
   return 0;
 }
 
+// Rests: stretches of at least `seconds` with speed under 5 cm/s, the speed
+// taken over 0.2 s so pose jitter does not count as motion.
+export function rests(points, { seconds = 1 } = {}) {
+  const out = [];
+  let open = null;
+  for (let i = 0; i < points.length; i++) {
+    let a = i, b = i;
+    while (a > 0 && points[i][0] - points[a - 1][0] <= 0.1) a--;
+    while (b + 1 < points.length && points[b + 1][0] - points[i][0] <= 0.1) b++;
+    const dt = points[b][0] - points[a][0];
+    const still = dt > 0 && distance(points[b], points[a]) / dt < 0.05;
+    if (still) { if (!open) open = [i, i]; else open[1] = i; }
+    if ((!still || i === points.length - 1) && open) {
+      if (points[open[1]][0] - points[open[0]][0] >= seconds) out.push(open);
+      open = null;
+    }
+  }
+  return out;
+}
+
+// Scale from a loop that stops on a mark `distance` metres straight across from
+// the start: the longest rest in the middle half of the run is the mark, and the
+// out and back legs both measure the mark distance.
+export function markScale(points, start, distance_) {
+  const t0 = points[start][0], t1 = points.at(-1)[0];
+  const middle = rests(points).filter(([a, b]) => {
+    const mid = (points[a][0] + points[b][0]) / 2;
+    return a > start && b < points.length - 1 && mid > t0 + 0.25 * (t1 - t0) && mid < t0 + 0.75 * (t1 - t0);
+  });
+  if (!middle.length) return null;
+  const [a, b] = middle.reduce((best, r) => points[r[1]][0] - points[r[0]][0] > points[best[1]][0] - points[best[0]][0] ? r : best);
+  const mean = [1, 2, 3].map(k => points.slice(a, b + 1).reduce((sum, p) => sum + p[k], 0) / (b - a + 1));
+  const mark = [0, ...mean];
+  const out = distance(points[start], mark), back = distance(mark, points.at(-1));
+  return { at: (points[a][0] + points[b][0]) / 2 - points[0][0], out, back, scale: (out + back) / (2 * distance_) - 1 };
+}
+
 function path(points, from) {
   let sum = 0;
   for (let i = from + 1; i < points.length; i++) sum += distance(points[i], points[i - 1]);
   return sum;
 }
 
-export function scoreRun(track, { kind, length, imu = defaultImu } = {}) {
+export function scoreRun(track, { kind, length, imu = defaultImu, mark } = {}) {
   const points = track.points;
   if (points.length < 3) throw new Error("fewer than 3 poses" + (track.message ? ` (${track.message})` : ""));
   const start = settledStart(points), end = points.at(-1);
@@ -88,6 +127,10 @@ export function scoreRun(track, { kind, length, imu = defaultImu } = {}) {
       longestUnaided: later.reduce((best, span) => span[1] - span[0] > best[1] - best[0] ? span : best, [0, 0]) });
   }
   if (kind === "line" && length) score.scale = gap / length - 1;
+  if (mark > 0 && (kind === "loop" || kind === "outage")) {
+    score.mark = markScale(points, start, mark);
+    if (score.mark) score.scale = score.mark.scale;
+  }
   if (kind === "still") {
     score.drift = Math.max(...points.slice(start).map(p => distance(p, points[start])));
     score.perMinute = gap / Math.max(1e-9, end[0] - points[start][0]) * 60;
@@ -136,6 +179,8 @@ export function report(runs, summary, { unit = "", calibration = "", config = ""
     if (!s) { lines.push(`| ${date} | ${unit} | ${calibration} | ${config} | ${run.stem} | | | ${run.error} |`); continue; }
     const notes = [];
     if (run.kind === "line" && Number.isFinite(s.scale)) notes.push(`scale ${(100 * s.scale).toFixed(2)}%`);
+    if (s.mark) notes.push(`mark at ${s.mark.at.toFixed(1)} s: out ${s.mark.out.toFixed(3)} m, back ${s.mark.back.toFixed(3)} m, scale ${(100 * s.scale).toFixed(2)}%`);
+    else if (s.mark === null) notes.push("no stop on the mark found");
     if (run.kind === "still") notes.push(`max drift ${s.drift.toFixed(3)} m, ${s.perMinute.toFixed(3)} m/min`);
     if (run.kind === "outage" && s.outage) notes.push(`IMU only ${s.outage.toFixed(1)} s, law 95% ${s.law95.toFixed(3)} m`);
     if (s.resets) notes.push(`${s.resets} reset${s.resets > 1 ? "s" : ""}`);
@@ -143,14 +188,16 @@ export function report(runs, summary, { unit = "", calibration = "", config = ""
     if (s.unaided >= 0.1 && run.kind !== "outage") notes.push(`IMU only ${s.unaided.toFixed(1)} s`);
     if (Number.isFinite(s.rmse)) notes.push(`truth RMSE ${s.rmse.toFixed(3)} m`);
     for (const w of s.warnings ?? []) notes.push(w);
-    // A line does not return to its start: its gap is the measured length, and % of path means nothing.
-    lines.push(`| ${date} | ${unit} | ${calibration} | ${config} | ${run.stem} | ${m(s.gap)} | ${run.kind === "line" ? "" : pct(s.share)} | ${notes.join("; ")} |`);
+    // Only loops return to their start: a line's gap is its length and a still run's
+    // "path" is pose jitter, so % of path means nothing for either.
+    const share = run.kind === "loop" || run.kind === "outage" ? pct(s.share) : "";
+    lines.push(`| ${date} | ${unit} | ${calibration} | ${config} | ${run.stem} | ${m(s.gap)} | ${share} | ${notes.join("; ")} |`);
   }
   lines.push("", "| Group | Runs | Gap (m) | % of path | Scale | Max drift (m) | Truth RMSE (m) |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const g of summary)
     lines.push(`| ${g.group} | ${g.runs - g.failed}${g.failed ? ` of ${g.runs}` : ""} | ${spread(g.gap, m)} | ` +
-      `${spread(g.kind === "line" ? null : g.share, pct)} | ${spread(g.scale, pct)} | ${spread(g.drift, m)} | ${spread(g.rmse, m)} |`);
+      `${spread(g.kind === "loop" || g.kind === "outage" ? g.share : null, pct)} | ${spread(g.scale, pct)} | ${spread(g.drift, m)} | ${spread(g.rmse, m)} |`);
   lines.push("", "Median of the repeats, with the range in brackets. Gaps start from the first settled pose after the initialization shake.");
   return lines.join("\n");
 }
@@ -163,7 +210,7 @@ export function bench(files, options = {}) {
     try {
       const track = loadRun(readFileSync(file), basename(file));
       run.message = track.message;
-      run.score = scoreRun(track, { kind: run.kind, length: run.length, imu });
+      run.score = scoreRun(track, { kind: run.kind, length: run.length, imu, mark: options.marks?.[run.group] });
       const truthFile = options.truth && join(dirname(file), run.stem + options.truth);
       if (truthFile && existsSync(truthFile)) {
         const truth = readTum(readFileSync(truthFile, "utf8")).points;
@@ -185,11 +232,20 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     if (a === "--imu") options.imu = value();
     else if (a === "--line-length") options.lineLength = Number(value());
     else if (a === "--truth") options.truth = value();
+    else if (a === "--mark") {
+      const [group, metres] = value().split("=");
+      if (!(Number(metres) > 0)) { console.error("--mark needs GROUP=METRES, such as loop50=17.16"); process.exit(2); }
+      (options.marks ??= {})[group] = Number(metres);
+    }
     else if (a === "--unit") options.unit = value();
     else if (a === "--calibration") options.calibration = value();
     else if (a === "--config") options.config = value();
     else if (a === "--json") options.json = true;
-    else if (a === "--help" || a === "-h") { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 17).map(l => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(0); }
+    else if (a === "--help" || a === "-h") {
+      const lines = readFileSync(new URL(import.meta.url), "utf8").split("\n");
+      console.log(lines.slice(1, lines.findIndex(l => l.startsWith("import"))).map(l => l.replace(/^\/\/ ?/, "")).join("\n"));
+      process.exit(0);
+    }
     else if (a.startsWith("--")) { console.error("Unknown option " + a); process.exit(2); }
     else files.push(a);
   }

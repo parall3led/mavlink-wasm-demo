@@ -14,10 +14,12 @@
 #   pos3     camera-IMU translation 3 cm off: loop20, line10
 #   td10     camera-IMU time offset 10 ms off: loop20, line10
 #   focal3   focal length 3% off: loop20, line10
+#   mark     a 50 m loop that stops 3 s on a mark halfway round: loop50
+#   cover    20 m loops with the lens covered for 5 s and for 10 s: outage20_5s, outage20_10s
 set -euo pipefail
 build="${1:?OpenVINS build directory}" config="${2:?config directory}" out="${3:?output directory}"
 shift 3
-if [[ $# -gt 0 ]]; then conditions=("$@"); else conditions=(base zupt rot2 pos3 td10 focal3); fi
+if [[ $# -gt 0 ]]; then conditions=("$@"); else conditions=(base zupt rot2 pos3 td10 focal3 mark cover); fi
 letters=(_ a b c d e f g h i)
 here="$(cd "$(dirname "$0")/.." && pwd)"
 replay="$build/ov_msckf/ov_msckf_replay"
@@ -36,7 +38,7 @@ run() {  # condition route length seed [synth options...]
     loop) name="loop$length" ;;
     outage) name="outage$length" ;;
   esac
-  name="${name}_${letters[$seed]}"
+  name="${name}${tag:-}_${letters[$seed]}"
   local cfg="$config"
   if [[ $condition == zupt ]]; then
     cfg="$dir/config"; mkdir -p "$cfg"; cp "$config"/*.yaml "$cfg/"
@@ -61,9 +63,16 @@ for condition in "${conditions[@]}"; do
       pos3) run pos3 loop 20 $seed --position-error-cm 3; run pos3 line 10 $seed --position-error-cm 3 ;;
       td10) run td10 loop 20 $seed --time-error-ms 10; run td10 line 10 $seed --time-error-ms 10 ;;
       focal3) run focal3 loop 20 $seed --focal-error-pct 3; run focal3 line 10 $seed --focal-error-pct 3 ;;
+      mark) run mark loop 50 $seed --pause 3 ;;
+      cover) tag=_5s run cover outage 20 $seed --cover 5; tag=_10s run cover outage 20 $seed --cover 10 ;;
       *) echo "unknown condition $condition" >&2; exit 2 ;;
     esac
   done
-  node "$here/tools/bench.mjs" --imu "$config/kalibr_imu_chain.yaml" --truth _truth.tum \
+  marks=()
+  for json in "$out/$condition"/*.json; do  # the generator reports the true mark distance
+    mark=$(node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1])); if (j.mark > 0) console.log(j.mark)' "$json")
+    [[ -n $mark ]] && marks=(--mark "$(basename "$json" .json | sed -E 's/[_-]([a-z]|[0-9]{1,2})$//')=$mark")
+  done
+  node "$here/tools/bench.mjs" --imu "$config/kalibr_imu_chain.yaml" --truth _truth.tum "${marks[@]}" \
     --calibration "$condition" "$out/$condition"/*.ovvr > "$out/$condition/bench.md" || true
 done
