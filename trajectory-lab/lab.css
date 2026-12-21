@@ -29,7 +29,7 @@ input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue);display:blo
 .results{overflow:hidden}#stats,.stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}.stats[hidden]{display:none}
 #stats div,.stats div{padding:17px 20px;color:var(--muted);font-size:12px}.stats div[hidden]{display:none}
 #stats div+div,.stats div+div{border-left:1px solid var(--line)}#stats b,.stats b{display:block;margin-top:4px;font-size:clamp(17px,2vw,27px);line-height:1.2;color:var(--ink);letter-spacing:-.65px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-#stats b small,.stats b small{font:13px var(--mono);letter-spacing:0}
+#stats b small,.stats b small{font:13px var(--mono);letter-spacing:0}.range{display:block;margin-top:3px;font:11px var(--mono);color:var(--muted);white-space:nowrap}.range:empty{display:none}
 #plots{padding:0 20px 16px}.plothead{margin:14px 0 10px}.legend{font-size:12px;margin-left:auto}
 .legend span:before{content:"";display:inline-block;width:21px;border-top:3px solid var(--blue);margin:0 6px 3px 0}
 .legend span+span:before{border-top:3px dashed var(--orange)}

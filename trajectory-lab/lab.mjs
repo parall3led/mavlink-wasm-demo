@@ -1,4 +1,5 @@
-import { demo, neutral, presets, readTrack, run, locate, gridTicks } from "./model.mjs";
+import { demo, neutral, presets, readTrack, run, sweep, locate, gridTicks } from "./model.mjs";
+import { rmseInterval } from "./metrics.mjs";
 import { decodeTrack } from "../evaluation.mjs";
 
 const el = id => document.getElementById(id);
@@ -38,6 +39,7 @@ for (const [key, label, min, max, step, unit] of controls) {
   };
 }
 el("alignment").onchange = () => { settings.alignment = el("alignment").value; refresh(); };
+el("window").onchange = () => { settings.fitWindow = Number(el("window").value); refresh(); };
 el("reset").onclick = () => { settings = {...neutral}; active = ""; refresh(); };
 el("restore").onclick = () => {
   source = reference = demo();
@@ -64,6 +66,7 @@ function refresh() {
     input.parentNode.querySelector("output").value = settings[key] + " " + unit;
   }
   el("alignment").value = settings.alignment;
+  el("window").value = String(settings.fitWindow || 0);
   el("note").textContent = controls.find(row => row[0] === active)?.at(-1) ||
     "Start from the original positions. Select any experiment name to apply a preset.";
   try {
@@ -73,7 +76,7 @@ function refresh() {
     el("plots").hidden = el("export").disabled = true;
     el("error").hidden = false;
     el("error").textContent = error.message;
-    for (const key of ["rmse","p95","matched","kept"]) el(key).textContent = "—";
+    for (const key of ["rmse","p95","matched","kept","interval"]) el(key).textContent = key === "interval" ? "" : "—";
     el("quality").hidden = true;
     return;
   }
@@ -82,7 +85,12 @@ function refresh() {
   for (const key of ["rmse","p95"]) el(key).innerHTML = numeric(report[key]) + " <small>m</small>";
   el("matched").innerHTML = report.matched.toLocaleString() + " <small>/ " + report.original.toLocaleString() + "</small>";
   el("kept").textContent = percent(report.retained);
-  const {rotation, consistency, segments} = report;
+  const {rotation, consistency, segments, closure, drift} = report;
+  el("gap").innerHTML = numeric(closure.gap) + " <small>m · " + (100*closure.share).toFixed(1) + "%</small>";
+  el("drift-rate").parentNode.hidden = !drift.length;
+  const longest = drift.at(-1);
+  el("drift-rate").innerHTML = longest ? (100*longest.share).toFixed(1) + " <small>% per " + longest.distance + " m</small>" : "";
+  el("drift-windows").textContent = drift.slice(0, -1).map(row => (100*row.share).toFixed(1) + "% per " + row.distance + " m").join(" · ");
   el("rotation").parentNode.hidden = !rotation;
   if (rotation) el("rotation").innerHTML = rotation.rmse.toFixed(2) + " <small>° RMS</small>";
   el("nees").parentNode.hidden = el("inside").parentNode.hidden = !consistency;
@@ -92,8 +100,11 @@ function refresh() {
   }
   el("segments").parentNode.hidden = segments.length < 2;
   el("segments").textContent = segments.length;
-  el("quality").hidden = !rotation && !consistency && segments.length < 2;
+  el("quality").hidden = false;
   if (settings.alignment !== "none") el("note").textContent += " Before fitting, RMSE was " + numeric(report.raw) + " m.";
+  if (report.fitWindow) el("note").textContent += " Fitted on the first " + report.fitWindow + " s of each segment, " +
+    report.scored.toLocaleString() + " held-out poses scored. A whole-run fit would report " + numeric(report.wholeRun) + " m.";
+  interval();
   render();
 }
 
@@ -174,6 +185,26 @@ function trackLayer(samples) {
   };
 }
 
+// The RMSE range: seeds when random effects are on, otherwise a block bootstrap.
+// Seed sweeps rerun the experiment, so they wait until the controls are idle.
+let sweepTimer, sweepToken = 0;
+function interval() {
+  clearTimeout(sweepTimer);
+  const token = ++sweepToken, scored = report.samples.filter(s => !s.fitted);
+  const show = (low, high, label) => el("interval").textContent = numeric(low) + "–" + numeric(high) + " m · " + label;
+  el("interval").textContent = "";
+  if (!settings.noise && !settings.loss) {
+    const range = report.rmse > 0 && rmseInterval(scored);
+    if (range) show(range.low, range.high, "block bootstrap");
+    return;
+  }
+  const count = Math.max(8, Math.min(32, Math.floor(400000 / source.length)));
+  sweepTimer = setTimeout(() => {
+    const result = sweep(reference, source, settings, resets, count);
+    if (token === sweepToken && result) show(result.low, result.high, result.count + " seeds");
+  }, 250);
+}
+
 // Lines break at reference gaps and at estimator resets.
 const broken=(samples,i)=>samples[i].time-samples[i-1].time>report.maxGap+1e-6||samples[i].segment!==samples[i-1].segment;
 
@@ -187,6 +218,17 @@ function traceLayer(samples) {
   for(const value of [0,top/2,top]) {
     line(ctx,56,Y(value),w-10,Y(value),"#dce6e5");
     ctx.fillText(numeric(value),0,Y(value)+3);
+  }
+  const fitted=samples.filter(s=>s.fitted);
+  if(fitted.length) {
+    ctx.fillStyle="rgba(8,123,134,.08)";
+    let begin=null;
+    for(let i=0;i<=samples.length;i++) {
+      const on=i<samples.length&&samples[i].fitted;
+      if(on&&begin===null) begin=samples[i].time;
+      if(!on&&begin!==null) { ctx.fillRect(X(begin),5,X(samples[i-1].time)-X(begin),h-22); begin=null; }
+    }
+    ctx.fillStyle="#57717b"; ctx.fillText("fit",X(fitted[0].time)+4,h-21);
   }
   for(const reset of report.resets) {
     if(reset<t0||reset>samples.at(-1).time) continue;

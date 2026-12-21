@@ -182,13 +182,18 @@ function fit(pairs, alignment, segment) {
 }
 
 // Resets are estimate times at which a new segment begins. With alignment,
-// each segment gets its own fit.
-export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment = "none", resets = [] } = {}) {
+// each segment gets its own fit. A positive fitWindow fits each segment only
+// on its first fitWindow seconds and scores the remaining, held-out poses,
+// the way a filter's alignment is fixed after initialization. Otherwise the
+// fit sees the whole run, including the errors it is scored on.
+export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment = "none", resets = [], fitWindow = 0 } = {}) {
   check(estimate, "Estimate");
   check(truth, "Reference");
   if (!Number.isFinite(offset) || !Number.isFinite(maxGap) || maxGap <= 0 ||
-      !["none", "origin", "yaw"].includes(alignment) || !resets.every(Number.isFinite))
+      !["none", "origin", "yaw"].includes(alignment) || !resets.every(Number.isFinite) ||
+      !(fitWindow >= 0) || !Number.isFinite(fitWindow))
     throw new Error("Invalid evaluation settings.");
+  const holdOut = fitWindow > 0 && alignment !== "none";
   const breaks = [...resets].sort((a, b) => a - b);
   const pairs = [];
   let j = 0, segment = 0;
@@ -215,8 +220,11 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
   const samples = [];
   for (const [index, group] of groups.entries()) {
     if (!group) continue;
-    const { yaw, translation } = fit(group, alignment, breaks.length ? index : 0);
-    segments.push({ index, start: group[0].time, end: group.at(-1).time, matched: group.length, yaw, translation });
+    const cutoff = holdOut ? group[0].time + fitWindow : Infinity;
+    const training = holdOut ? group.filter(pair => pair.time <= cutoff) : group;
+    const { yaw, translation } = fit(training, alignment, breaks.length ? index : 0);
+    segments.push({ index, start: group[0].time, end: group.at(-1).time, matched: group.length, yaw, translation,
+      fitted: training.length });
     const c = Math.cos(yaw), s = Math.sin(yaw), turn = aboutZ(yaw);
     for (const pair of group) {
       const [x, y, z] = pair.point;
@@ -226,6 +234,7 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
       if (!Number.isFinite(error)) throw new Error("Position exceeds numeric range.");
       const sample = { time: pair.time, aligned, reference: pair.reference, error };
       if (breaks.length) sample.segment = index;
+      if (pair.time <= cutoff && holdOut) sample.fitted = true;
       if (pair.attitude && pair.referenceAttitude)
         sample.rotation = angleBetween(multiply(turn, pair.attitude), pair.referenceAttitude);
       if (pair.covariance) {
@@ -239,23 +248,26 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
       samples.push(sample);
     }
   }
-  const errors = samples.map(s => s.error).sort((a, b) => a - b);
+  const scored = holdOut ? samples.filter(s => !s.fitted) : samples;
+  if (!scored.length) throw new Error("No poses remain after the fit window. Shorten it.");
+  const errors = scored.map(s => s.error).sort((a, b) => a - b);
   const n = errors.length;
   const rmse = Math.sqrt(errors.reduce((sum, v) => sum + v ** 2, 0) / n);
   if (!Number.isFinite(rmse)) throw new Error("Error exceeds numeric range.");
   const report = {
     version: 1, units: { time: "s", position: "m", yaw: "rad", rotation: "deg" },
-    offset, maxGap, alignment, yaw: segments[0].yaw, translation: segments[0].translation,
-    matched: n, total: estimate.length, referenceCount: truth.length, coverage: n / estimate.length,
+    offset, maxGap, alignment, fitWindow: holdOut ? fitWindow : 0, yaw: segments[0].yaw,
+    translation: segments[0].translation, matched: samples.length, scored: n, total: estimate.length,
+    referenceCount: truth.length, coverage: samples.length / estimate.length,
     rmse, p95: errors[Math.ceil(0.95 * n) - 1], max: errors[n - 1], resets: breaks, segments, samples,
   };
-  const rotations = samples.filter(s => s.rotation !== undefined).map(s => s.rotation);
+  const rotations = scored.filter(s => s.rotation !== undefined).map(s => s.rotation);
   if (rotations.length) report.rotation = {
     matched: rotations.length,
     rmse: Math.sqrt(rotations.reduce((sum, v) => sum + v * v, 0) / rotations.length),
     max: Math.max(...rotations),
   };
-  const scores = samples.filter(s => s.nees !== undefined).map(s => s.nees);
+  const scores = scored.filter(s => s.nees !== undefined).map(s => s.nees);
   if (scores.length) report.consistency = {
     matched: scores.length, threshold: CHI2_3DOF_95,
     mean: scores.reduce((sum, v) => sum + v, 0) / scores.length,
