@@ -33,6 +33,7 @@ input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue);display:blo
 #plots{padding:0 20px 16px}.plothead{margin:14px 0 10px}.legend{font-size:12px;margin-left:auto}
 .legend span:before{content:"";display:inline-block;width:21px;border-top:3px solid var(--blue);margin:0 6px 3px 0}
 .legend span+span:before{border-top:3px dashed var(--orange)}
+.keys{display:flex;gap:12px;font:11px var(--mono);color:var(--muted)}.keys i{font-style:normal}.keys i[hidden]{display:none}.keys i:before{content:"";display:inline-block;width:18px;margin:0 5px 3px 0;border-top:2px dashed #152c36}.keys .k-crb:before{border-top:2px dotted #2f9e5b}
 .chart{background:#f8faf9;border:1px solid #e4ebeb;border-radius:8px;overflow:hidden}
 canvas{display:block;width:100%}#path{height:clamp(280px,39vh,465px)}#trace{height:100px;cursor:crosshair}
 .errorhead{margin:14px 0 2px}#at,#time{font:12px var(--mono);white-space:nowrap}#at{color:var(--orange)}

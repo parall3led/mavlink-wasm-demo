@@ -174,6 +174,29 @@ fixes the heading is weakly observable, so the attitude covariance and error
 grow slowly too. A test checks the WebAssembly build against the native one
 row by row.
 
+### How close to optimal: the Cramér–Rao bound
+
+Beside the filter, the simulator propagates the posterior Cramér–Rao bound
+(Tichavský, Muravchik and Nehorai, 1998): the same error-state recursion,
+linearized at the true state with noise-free inputs and the true noise
+densities. No unbiased estimator of that problem can have a smaller error
+covariance on average. **Efficiency** is the mean of squared position error
+divided by the bound's mean square error at the same time: 1 means the
+filter is as accurate as any estimator can be, above 1 is accuracy left on
+the table.
+
+| 40-run Monte Carlo (`tests/eskf_test.cpp`) | Position | Attitude |
+| --- | ---: | ---: |
+| Filter told the true IMU noise | 0.999× | 0.993× |
+| Same, 5 s gap in fixes | 1.03× | 1.08× |
+| Filter told a quarter of the IMU noise | 1.93× | 1.81× |
+
+In the lab, filter runs show the bound as a dotted green line (RMS) and the
+efficiency of the run on screen plus its 16-seed average. One run of an
+efficient filter typically lands between about 0.9 and 1.3, so trust the
+seed average. Efficiency is hidden under a fit, which removes error the
+bound counts.
+
 ## Clock suggestion
 
 When the two speed profiles line up better at another clock shift, the lab

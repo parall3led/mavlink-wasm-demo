@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
     std::fprintf(estimate, "# eskf_sim estimate, seed %u, fixes %.3g Hz sigma %.3g m, outage %.3g-%.3g s\n"
                            "# t x y z qx qy qz qw Pr11 Pr12 Pr13 Pr22 Pr23 Pr33 Pt11 Pt12 Pt13 Pt22 Pt23 Pt33\n",
                  seed, o.fix_rate, o.fix_sigma, o.outage_start, o.outage_end);
-    double sum_p = 0, sum_q = 0;
+    double sum_p = 0, sum_q = 0, squared = 0, bound = 0;
     int rows = 0;
     const double nis = eskf::simulate(seed, o, [&](const eskf::Row& r) {
         const auto& t = r.truth;
@@ -69,13 +69,17 @@ int main(int argc, char** argv) {
                 for (size_t j = i; j < 3; j++) std::fprintf(estimate, " %.6e", P[o + i][o + j]);
         std::fprintf(estimate, "\n");
         const auto e = eskf::nees(r);
+        const eskf::Vec3 d = eskf::sub(t.p, x.p);
+        squared += d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        bound += r.bound[0][0] + r.bound[1][1] + r.bound[2][2];
         sum_p += e[0];
         sum_q += e[1];
         rows++;
     });
     std::fclose(truth);
     std::fclose(estimate);
-    std::fprintf(stderr, "wrote %d rows; mean NEES position %.2f, attitude %.2f; mean NIS %.2f (each 3 if consistent)\n",
-                 rows, sum_p / rows, sum_q / rows, nis);
+    std::fprintf(stderr, "wrote %d rows; mean NEES position %.2f, attitude %.2f; mean NIS %.2f (each 3 if consistent)\n"
+                         "position MSE / Cramer-Rao bound %.2f (1 is the best any estimator can do on average)\n",
+                 rows, sum_p / rows, sum_q / rows, nis, squared / bound);
     return 0;
 }

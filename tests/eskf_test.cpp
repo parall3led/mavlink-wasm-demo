@@ -27,18 +27,27 @@ static double chi2(double p, double k) {
     return k * std::pow(1 - c + z * std::sqrt(c), 3);
 }
 
-struct Summary { double mean_p, mean_q, inside_p, inside_q, nis, peak_error, peak_sigma; };
+struct Summary { double mean_p, mean_q, inside_p, inside_q, nis, peak_error, peak_sigma, efficiency_p, efficiency_q; };
+
+static double trace3(const Cov& P, size_t o) { return P[o][o] + P[o + 1][o + 1] + P[o + 2][o + 2]; }
 
 static Summary monte_carlo(const SimOptions& o, int runs) {
-    std::vector<double> sum_p, sum_q;
+    std::vector<double> sum_p, sum_q, mse_p, mse_q, bound_p, bound_q;
     double nis = 0, peak_error = 0, peak_sigma = 0;
     for (int r = 0; r < runs; r++) {
         size_t k = 0;
         nis += simulate(1000 + r, o, [&](const Row& row) {
             const auto e = nees(row);
-            if (sum_p.size() <= k) { sum_p.push_back(0); sum_q.push_back(0); }
+            if (sum_p.size() <= k) {
+                for (auto* v : {&sum_p, &sum_q, &mse_p, &mse_q}) v->push_back(0);
+                bound_p.push_back(trace3(row.bound, 0));
+                bound_q.push_back(trace3(row.bound, 6));
+            }
             sum_p[k] += e[0];
             sum_q[k] += e[1];
+            const Vec3 dp = sub(row.truth.p, row.estimate.p), dq = log(mul(conj(row.estimate.q), row.truth.q));
+            mse_p[k] += dp[0] * dp[0] + dp[1] * dp[1] + dp[2] * dp[2];
+            mse_q[k] += dq[0] * dq[0] + dq[1] * dq[1] + dq[2] * dq[2];
             if (r == 0) {
                 peak_error = std::max(peak_error, norm(sub(row.truth.p, row.estimate.p)));
                 peak_sigma = std::max(peak_sigma, std::sqrt(row.covariance[0][0] + row.covariance[1][1] + row.covariance[2][2]));
@@ -47,17 +56,22 @@ static Summary monte_carlo(const SimOptions& o, int runs) {
         }) / runs;
     }
     const double lo = chi2(0.025, 3.0 * runs) / runs, hi = chi2(0.975, 3.0 * runs) / runs;
-    Summary s{0, 0, 0, 0, nis, peak_error, peak_sigma};
+    Summary s{0, 0, 0, 0, nis, peak_error, peak_sigma, 0, 0};
     // Skip the first second while the prior washes out.
     size_t first = 50 / o.output_every, count = 0;
     for (size_t k = first; k < sum_p.size(); k++, count++) {
         const double p = sum_p[k] / runs, q = sum_q[k] / runs;
         s.mean_p += p; s.mean_q += q;
         s.inside_p += (p >= lo && p <= hi); s.inside_q += (q >= lo && q <= hi);
+        s.efficiency_p += mse_p[k] / runs / bound_p[k];
+        s.efficiency_q += mse_q[k] / runs / bound_q[k];
     }
     s.mean_p /= count; s.mean_q /= count; s.inside_p /= count; s.inside_q /= count;
+    s.efficiency_p /= count; s.efficiency_q /= count;
     std::printf("  average NEES position %.2f, attitude %.2f (expect 3); inside [%.2f, %.2f]: %.0f%%, %.0f%%; NIS %.2f\n",
                 s.mean_p, s.mean_q, lo, hi, 100 * s.inside_p, 100 * s.inside_q, s.nis);
+    std::printf("  mean squared error / Cramer-Rao bound: position %.3f, attitude %.3f (1 is efficient)\n",
+                s.efficiency_p, s.efficiency_q);
     return s;
 }
 
@@ -125,6 +139,8 @@ int main() {
     expect(s.mean_p > 2.4 && s.mean_p < 3.6 && s.mean_q > 2.4 && s.mean_q < 3.6, "average NEES near 3");
     expect(s.inside_p > 0.85 && s.inside_q > 0.85, "average NEES inside the 95% interval most of the time");
     expect(s.nis > 2.7 && s.nis < 3.3, "innovations average 3");
+    expect(s.efficiency_p > 0.85 && s.efficiency_p < 1.15 && s.efficiency_q > 0.85 && s.efficiency_q < 1.15,
+           "the filter attains the Cramer-Rao bound (efficiency within 15%)");
 
     std::printf("40 runs with a 5 s fix outage:\n");
     SimOptions gap;
@@ -132,6 +148,7 @@ int main() {
     gap.outage_end = 22.5;
     const Summary g = monte_carlo(gap, 40);
     expect(g.mean_p > 2.4 && g.mean_p < 3.6, "still consistent through the outage");
+    expect(g.efficiency_p > 0.85 && g.efficiency_p < 1.15, "and still at the bound through the outage");
     expect(g.peak_sigma > 5 * s.peak_sigma && g.peak_error > 3 * s.peak_error, "error and covariance grow together without fixes");
 
     std::printf("20 runs of a filter that assumes a quarter of the true IMU noise:\n");
@@ -139,5 +156,6 @@ int main() {
     over.tuning = 0.25;
     const Summary m = monte_carlo(over, 20);
     expect(m.mean_p > 6, "an overconfident filter shows NEES well above 3");
+    expect(m.efficiency_p > 1.15, "and its error sits above the Cramer-Rao bound");
     return failures ? 1 : 0;
 }
