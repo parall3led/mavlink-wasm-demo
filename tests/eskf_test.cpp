@@ -1,0 +1,96 @@
+// Monte Carlo consistency check for eskf::Filter (Bar-Shalom, Li and
+// Kirubarajan, "Estimation with Applications to Tracking and Navigation",
+// sec. 5.4). Over N seeded runs, the average NEES at each time should stay
+// inside the two-sided 95% chi-square interval for 3N degrees of freedom,
+// divided by N. The filter is told the true noise densities, so it should be
+// consistent; a wrong Jacobian or noise term shows up here as drift outside
+// the interval. Also checks that a fix outage lets error and covariance grow
+// together and that the innovations average 3.
+
+#include "../src/eskf_sim.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+using namespace eskf;
+
+// Wilson-Hilferty approximation to the chi-square quantile for k dof.
+static double chi2(double p, double k) {
+    // Inverse standard normal by bisection on erfc.
+    double lo = -10, hi = 10;
+    for (int i = 0; i < 200; i++) {
+        const double mid = (lo + hi) / 2;
+        (0.5 * std::erfc(-mid / std::sqrt(2)) < p ? lo : hi) = mid;
+    }
+    const double z = (lo + hi) / 2, c = 2 / (9 * k);
+    return k * std::pow(1 - c + z * std::sqrt(c), 3);
+}
+
+struct Summary { double mean_p, mean_q, inside_p, inside_q, nis, peak_error, peak_sigma; };
+
+static Summary monte_carlo(const SimOptions& o, int runs) {
+    std::vector<double> sum_p, sum_q;
+    double nis = 0, peak_error = 0, peak_sigma = 0;
+    for (int r = 0; r < runs; r++) {
+        size_t k = 0;
+        nis += simulate(1000 + r, o, [&](const Row& row) {
+            const auto e = nees(row);
+            if (sum_p.size() <= k) { sum_p.push_back(0); sum_q.push_back(0); }
+            sum_p[k] += e[0];
+            sum_q[k] += e[1];
+            if (r == 0) {
+                peak_error = std::max(peak_error, norm(sub(row.truth.p, row.estimate.p)));
+                peak_sigma = std::max(peak_sigma, std::sqrt(row.covariance[0][0] + row.covariance[1][1] + row.covariance[2][2]));
+            }
+            k++;
+        }) / runs;
+    }
+    const double lo = chi2(0.025, 3.0 * runs) / runs, hi = chi2(0.975, 3.0 * runs) / runs;
+    Summary s{0, 0, 0, 0, nis, peak_error, peak_sigma};
+    // Skip the first second while the prior washes out.
+    size_t first = 50 / o.output_every, count = 0;
+    for (size_t k = first; k < sum_p.size(); k++, count++) {
+        const double p = sum_p[k] / runs, q = sum_q[k] / runs;
+        s.mean_p += p; s.mean_q += q;
+        s.inside_p += (p >= lo && p <= hi); s.inside_q += (q >= lo && q <= hi);
+    }
+    s.mean_p /= count; s.mean_q /= count; s.inside_p /= count; s.inside_q /= count;
+    std::printf("  average NEES position %.2f, attitude %.2f (expect 3); inside [%.2f, %.2f]: %.0f%%, %.0f%%; NIS %.2f\n",
+                s.mean_p, s.mean_q, lo, hi, 100 * s.inside_p, 100 * s.inside_q, s.nis);
+    return s;
+}
+
+static int failures = 0;
+static void expect(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    failures += !ok;
+}
+
+int main() {
+    // Geometry checks.
+    const Quat q = exp({0.3, -0.2, 0.5});
+    const Vec3 r = log(q);
+    expect(std::abs(r[0] - 0.3) < 1e-12 && std::abs(r[1] + 0.2) < 1e-12 && std::abs(r[2] - 0.5) < 1e-12, "exp and log invert");
+    const Vec3 v = rotate(q, unrotate(q, {1, 2, 3}));
+    expect(std::abs(v[0] - 1) + std::abs(v[1] - 2) + std::abs(v[2] - 3) < 1e-12, "rotate and unrotate invert");
+    const Truth a = truth_at(3.0), b = truth_at(3.0 + 1e-5);
+    const Vec3 dv = scale(sub(b.v, a.v), 1e5), dp = scale(sub(b.p, a.p), 1e5);
+    expect(norm(sub(dv, a.a)) < 1e-3 && norm(sub(dp, a.v)) < 1e-3, "truth derivatives agree");
+
+    std::printf("40 runs, 40 s, fixes at 10 Hz:\n");
+    const SimOptions steady;
+    const Summary s = monte_carlo(steady, 40);
+    expect(s.mean_p > 2.4 && s.mean_p < 3.6 && s.mean_q > 2.4 && s.mean_q < 3.6, "average NEES near 3");
+    expect(s.inside_p > 0.85 && s.inside_q > 0.85, "average NEES inside the 95% interval most of the time");
+    expect(s.nis > 2.7 && s.nis < 3.3, "innovations average 3");
+
+    std::printf("40 runs with a 5 s fix outage:\n");
+    SimOptions gap;
+    gap.outage_start = 17.5;
+    gap.outage_end = 22.5;
+    const Summary g = monte_carlo(gap, 40);
+    expect(g.mean_p > 2.4 && g.mean_p < 3.6, "still consistent through the outage");
+    expect(g.peak_sigma > 5 * s.peak_sigma && g.peak_error > 3 * s.peak_error, "error and covariance grow together without fixes");
+    return failures ? 1 : 0;
+}

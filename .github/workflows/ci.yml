@@ -68,6 +68,7 @@ jobs:
             index.html
             trajectory-lab/
             build/trajectory-lab.html
+            examples/
             style.css
             replay.js
             evaluation.mjs

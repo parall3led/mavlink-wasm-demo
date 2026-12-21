@@ -1,5 +1,6 @@
 FROM nginx:alpine AS preview
 COPY trajectory-lab/ /usr/share/nginx/html/trajectory-lab/
+COPY examples/ /usr/share/nginx/html/examples/
 RUN sed -i 's/application\/javascript[[:space:]]*js;/application\/javascript js mjs;/' /etc/nginx/mime.types
 COPY index.html style.css main.js diagnostics.js replay.js evaluation.mjs workbench.mjs mavlink_wasm.js mavlink_wasm.wasm stream_*.bin /usr/share/nginx/html/
 
@@ -17,6 +18,7 @@ COPY tests/ tests/
 COPY trajectory-lab/ trajectory-lab/
 COPY adapters/ adapters/
 COPY tools/ tools/
+COPY examples/ examples/
 COPY index.html style.css main.js diagnostics.js replay.js evaluation.mjs workbench.mjs mavlink_wasm.js mavlink_wasm.wasm stream_*.bin ./
 RUN make lab-test && node --test tests/replay.mjs tests/evaluation.mjs && npm run test:smoke && node tests/trajectory.mjs
 CMD ["npm", "run", "test:browser"]

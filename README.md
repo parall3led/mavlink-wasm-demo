@@ -40,6 +40,11 @@ make tools                                      # builds build/tum_to_mavlink
 ./build/tum_to_mavlink --odometry my_openvins_run.tum odometry.bin   # ODOMETRY (331)
 ```
 
+`make tools` also builds `build/eskf_sim`, which runs the repository's
+error-state Kalman filter ([src/eskf.hpp](src/eskf.hpp)) on a simulated IMU
+and position fixes and writes truth and a 20-column estimate with covariance.
+A Monte Carlo test checks the filter's consistency.
+
 `--odometry` writes ODOMETRY messages with the original microsecond
 timestamps, attitude, body-frame velocity and rates, the pose covariance from
 20-column OpenVINS `ov_eval` files, and a reset counter. Trajectory Lab scores
@@ -96,6 +101,8 @@ Served files are flat at repo root for GitHub Pages:
 | `stream_figure8.bin` / `stream_waypoints.bin` / `stream_hover.bin` | pre-recorded MAVLink v2 streams (~50-125 KB each) |
 | `mavlink_wasm.js` / `mavlink_wasm.wasm` | parser compiled to WASM (~1.6 KB `.wasm`) |
 | `src/tum_to_mavlink.cpp` | converter: TUM trajectory → MAVLink byte stream (LOCAL_POSITION_NED or ODOMETRY) |
+| `src/eskf.hpp` / `src/eskf_sim.cpp` | 15-state error-state Kalman filter and its simulator |
+| `examples/` | filter runs (truth, steady, 5 s fix outage) for Trajectory Lab |
 
 ## Docker on macOS
 

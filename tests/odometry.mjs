@@ -115,3 +115,18 @@ test("resets split alignment into segments", () => {
   assert.equal(split.segments.length, 2);
   assert.equal(split.segments[1].matched, 101);
 });
+
+test("the committed filter example is consistent when the lab scores it", () => {
+  const read = name => readTum(readFileSync(path.join(here, "..", "examples", name), "utf8"));
+  const truth = read("eskf_truth.tum").points;
+  for (const name of ["eskf_steady.txt", "eskf_outage.txt"]) {
+    const report = evaluate(read(name).points, truth);
+    assert.equal(report.consistency.matched, truth.length);
+    assert.ok(report.consistency.mean > 2 && report.consistency.mean < 6, `${name} mean NEES ${report.consistency.mean}`);
+    assert.ok(report.consistency.inside > 0.75, `${name} inside ${report.consistency.inside}`);
+  }
+  const outage = evaluate(read("eskf_outage.txt").points, truth).samples;
+  const during = outage.filter(s => s.time > 21 && s.time < 22.5), steady = outage.filter(s => s.time > 30);
+  assert.ok(Math.max(...during.map(s => s.bound)) > 10 * Math.max(...steady.map(s => s.bound)),
+    "the filter's own bound widens without fixes");
+});

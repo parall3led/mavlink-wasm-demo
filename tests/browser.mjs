@@ -134,6 +134,11 @@ try {
   await page.click("#play");
   await page.selectOption("#plane", "XZ");
   await page.click("#load");
+  await page.click("#example");
+  await page.locator("#meta", {hasText: "error-state Kalman filter"}).waitFor();
+  const nees = parseFloat(await page.textContent("#nees"));
+  assert.ok(nees > 2 && nees < 6, `filter example NEES ${nees}`);
+  await page.click("#load");
   await page.setInputFiles("#ref", {
     name: "sample.csv", mimeType: "text/csv",
     buffer: Buffer.from("timestamp,x,y,z\n0,0,0,0\n0.05,1,0,0\n0.1,2,0,0\n"),

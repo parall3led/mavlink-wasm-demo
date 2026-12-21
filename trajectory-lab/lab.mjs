@@ -229,8 +229,13 @@ function suggest(current) {
   if (!found || found.edge || !(found.correlation >= 0.6) || Math.abs(found.offset) < 0.01) return;
   const clock = Math.round(current.clock + found.offset * 1000);
   if (Math.abs(clock) > 1000) return;
+  // Audit before offering: the shift must cut the RMSE by at least 5%.
+  let better;
+  try { better = run(reference, source, {...current, clock}, resets).rmse; } catch { return; }
+  if (!(better < 0.95 * report.rmse)) return;
   el("suggestion-text").textContent = "Speed profiles line up best " + (found.offset > 0 ? "+" : "−") +
-    Math.abs(found.offset * 1000).toFixed(0) + " ms from here (r = " + found.correlation.toFixed(2) + ").";
+    Math.abs(found.offset * 1000).toFixed(0) + " ms from here (r = " + found.correlation.toFixed(2) +
+    "), which would bring RMSE to " + numeric(better) + " m.";
   el("apply-offset").dataset.clock = clock;
   el("suggestion").hidden = false;
 }
@@ -369,6 +374,20 @@ async function read(file) {
   if(track.points.length>50000) throw Error("Use 3 to 50,000 poses.");
   return {...track, origin: track.message+(track.failed?", "+track.failed+" failed poses excluded":"")};
 }
+// The filter example: eskf_sim with a 5 s fix outage, scored against its truth.
+el("example").hidden=location.protocol==="file:";
+el("example").onclick=async()=>{
+  try {
+    const fetchText=async name=>{const r=await fetch(new URL("../examples/"+name,location.href));if(!r.ok)throw Error("Could not load "+name+".");return r.text();};
+    const [truth,estimate]=await Promise.all(["eskf_truth.tum","eskf_outage.txt"].map(fetchText));
+    const a=readTrack(truth), b=readTrack(estimate);
+    run(a.points,b.points,neutral,b.resets);
+    reference=a.points; source=b.points; resets=b.resets; origin="error-state Kalman filter, 5 s fix outage";
+    names=["eskf_truth.tum","eskf_outage.txt"];
+    settings={...neutral};active="";
+    el("importer").close();refresh();
+  } catch(e) { el("problem").textContent=e.message; }
+};
 el("files").onsubmit=async event=>{
   event.preventDefault();
   const first=el("ref").files[0], second=el("est").files[0];
