@@ -162,6 +162,31 @@ function outageErrors(source, seconds, imu, seed) {
   return errors;
 }
 
+// Run the error-state Kalman filter (src/eskf.hpp, compiled to WebAssembly)
+// on a simulated IMU along the figure eight. The IMU uses `imu`; the filter
+// assumes those densities times `tuning`. Fixes stop for `outage` seconds in
+// the middle. Returns truth and estimate in the lab's pose format.
+export function runFilter(module, { seed = 1, duration = 40, fixRate = 10, fixSigma = 0.03, outage = 0,
+                                    imu = defaultImu, tuning = 1, rate = 20 } = {}) {
+  const start = outage > 0 ? (duration - outage) / 2 : 0, end = outage > 0 ? start + outage : 0;
+  const count = module._malloc(4);
+  const pointer = module._eskf_run(seed >>> 0, duration, fixRate, fixSigma, start, end,
+    imu.accelerometer_noise_density, imu.accelerometer_random_walk,
+    imu.gyroscope_noise_density, imu.gyroscope_random_walk, tuning, rate, count);
+  const rows = module.HEAP32[count >> 2];
+  module._free(count);
+  if (!pointer) throw Error("The filter ran out of memory.");
+  const data = module.HEAPF64.slice(pointer >> 3, (pointer >> 3) + rows * 27);
+  module._eskf_free(pointer);
+  const truth = [], estimate = [];
+  for (let r = 0; r < rows; r++) {
+    const row = data.subarray(r * 27, r * 27 + 27);
+    truth.push([row[0], row[1], row[2], row[3], Array.from(row.subarray(4, 8))]);
+    estimate.push([row[0], row[8], row[9], row[10], Array.from(row.subarray(11, 15)), Array.from(row.subarray(21, 27))]);
+  }
+  return { truth, estimate, outage: outage > 0 ? [start, end] : null };
+}
+
 function random(seed) {
   let s = seed >>> 0;
   return () => {

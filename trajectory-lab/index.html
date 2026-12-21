@@ -74,7 +74,17 @@
   <label>Estimate (optional)<input type="file" id="est" accept=".csv,.tum,.txt,.bin,.tlog"></label>
   <p>With one file, the lab makes a simulated estimate from your reference. Importing two files starts with no perturbations.</p>
   <div id="problem" role="alert"></div><button class="primary">Load recording</button>
-  <p class="example"><button type="button" id="example" class="plain">Or load the filter example</button> An error-state Kalman filter fusing a simulated IMU with 10 Hz position fixes, with a 5 s gap, scored against its truth.</p></form>
+  <fieldset class="filter"><legend>Or run the filter here</legend>
+    <p>An error-state Kalman filter fuses a simulated IMU, with the noise loaded in the lab, and position fixes along the figure eight. It is scored against its own truth.</p>
+    <div class="fields">
+      <label>Fixes <input id="f-rate" type="number" value="10" min="0.5" max="200" step="any"> Hz</label>
+      <label>Fix noise <input id="f-sigma" type="number" value="3" min="0.1" step="any"> cm</label>
+      <label>Outage <input id="f-outage" type="number" value="5" min="0" max="30" step="any"> s</label>
+      <label title="The filter assumes the IMU noise densities times this factor. Below 1 it is overconfident.">Assumed noise <input id="f-tuning" type="number" value="1" min="0.05" step="any"> ×</label>
+      <label>Seed <input id="f-seed" type="number" value="1" min="0" step="1"></label>
+    </div>
+    <button type="button" id="run-filter">Run filter</button>
+  </fieldset></form>
 </dialog>
 <script type="module" src="lab.mjs"></script>
 </body></html>

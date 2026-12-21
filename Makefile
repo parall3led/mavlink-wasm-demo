@@ -19,6 +19,15 @@ EMFLAGS  ?= -std=c++17 -O3 -Isrc \
             --no-entry
 
 WASM_OUT := mavlink_wasm.js
+ESKF_WASM := eskf_wasm.js
+ESKF_EMFLAGS ?= -std=c++17 -O3 -Isrc \
+            -sEXPORTED_FUNCTIONS=['_eskf_run','_eskf_free','_malloc','_free'] \
+            -sEXPORTED_RUNTIME_METHODS=['HEAPF64','HEAP32'] \
+            -sMODULARIZE=1 \
+            -sEXPORT_NAME=createEskfModule \
+            -sALLOW_MEMORY_GROWTH=1 \
+            -sENVIRONMENT=web,node \
+            --no-entry
 STREAMS  := stream_figure8.bin stream_waypoints.bin stream_hover.bin
 GEN_BIN  := build/gen_stream
 TUM_BIN  := build/tum_to_mavlink
@@ -27,12 +36,15 @@ ESKF_BIN := build/eskf_sim
 .PHONY: all clean wasm streams tools test
 all: wasm streams tools
 
-wasm: $(WASM_OUT)
+wasm: $(WASM_OUT) $(ESKF_WASM)
 streams: $(STREAMS)
 tools: $(TUM_BIN) $(ESKF_BIN)
 
 $(WASM_OUT): src/mavlink_wasm.cpp src/mavlink_v2.hpp
 	$(EMCC) $(EMFLAGS) src/mavlink_wasm.cpp -o $(WASM_OUT)
+
+$(ESKF_WASM): src/eskf_wasm.cpp src/eskf_sim.hpp src/eskf.hpp
+	$(EMCC) $(ESKF_EMFLAGS) src/eskf_wasm.cpp -o $(ESKF_WASM)
 
 stream_%.bin: $(GEN_BIN)
 	./$(GEN_BIN) --profile $* --out $@
@@ -72,7 +84,7 @@ test: all lab-test
 	node tests/trajectory.mjs
 
 clean:
-	rm -rf build $(WASM_OUT) mavlink_wasm.wasm $(STREAMS)
+	rm -rf build $(WASM_OUT) mavlink_wasm.wasm $(ESKF_WASM) eskf_wasm.wasm $(STREAMS)
 
 .PHONY: docker-test docker-preview
 docker-test:
@@ -91,4 +103,4 @@ lab-test: lab-offline $(TUM_BIN) build/eskf_test
 	./build/eskf_test
 	$(CXX) $(CXXFLAGS) tests/csv_adapter.cpp -o build/csv_adapter
 	node tests/adapter.mjs
-	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs
+	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs tests/eskf_wasm.mjs

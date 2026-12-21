@@ -92,5 +92,11 @@ int main() {
     const Summary g = monte_carlo(gap, 40);
     expect(g.mean_p > 2.4 && g.mean_p < 3.6, "still consistent through the outage");
     expect(g.peak_sigma > 5 * s.peak_sigma && g.peak_error > 3 * s.peak_error, "error and covariance grow together without fixes");
+
+    std::printf("20 runs of a filter that assumes a quarter of the true IMU noise:\n");
+    SimOptions over = gap;
+    over.tuning = 0.25;
+    const Summary m = monte_carlo(over, 20);
+    expect(m.mean_p > 6, "an overconfident filter shows NEES well above 3");
     return failures ? 1 : 0;
 }

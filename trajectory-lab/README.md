@@ -160,12 +160,19 @@ grow together. A wrong Jacobian or noise term fails it.
 ```sh
 make tools
 ./build/eskf_sim --outage 17.5:22.5 truth.tum estimate.txt   # OpenVINS 20-column output
+./build/eskf_sim --tuning 0.25 truth.tum greedy.txt           # assumes a quarter of the IMU noise
 ```
 
-**Or load the filter example** in the import dialog opens the committed run
-with a 5 s outage: the error rises during the gap, the filter's own 95% bound
-rises ahead of it, and NEES stays near 3. With position-only fixes the heading
-is weakly observable, so the attitude covariance and error grow slowly too.
+The same filter is compiled to WebAssembly (`eskf_wasm.js`, about 38 KB).
+**Run the filter here** in the import dialog runs it in the browser with the
+IMU noise loaded in the lab, a fix rate, fix noise, an outage, a seed and a
+tuning factor. With the defaults, the error rises during the 5 s gap, the
+filter's own 95% bound rises ahead of it, and NEES stays near 3. Set the
+assumed noise below 1× and NEES climbs: the filter is overconfident, which
+is the failure the consistency metrics exist to catch. With position-only
+fixes the heading is weakly observable, so the attitude covariance and error
+grow slowly too. A test checks the WebAssembly build against the native one
+row by row.
 
 ## Clock suggestion
 

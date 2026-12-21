@@ -56,6 +56,7 @@ struct SimOptions {
     double duration = 40, imu_rate = 200, fix_rate = 10, fix_sigma = 0.03;
     double outage_start = 0, outage_end = 0;  // no fixes in [start, end)
     Noise noise{};
+    double tuning = 1;     // the filter assumes noise densities scaled by this
     int output_every = 4;  // IMU steps per output row (50 Hz)
 };
 
@@ -85,7 +86,9 @@ inline double simulate(unsigned seed, const SimOptions& o, const std::function<v
     x.p = add(t0.p, vec(sigma0[0]));
     x.v = add(t0.v, vec(sigma0[3]));
     x.q = normalized(mul(t0.q, exp(vec(sigma0[6]))));
-    Filter filter(x, sigma0, o.noise);
+    const Noise assumed{o.noise.accel * o.tuning, o.noise.accel_walk * o.tuning,
+                        o.noise.gyro * o.tuning, o.noise.gyro_walk * o.tuning};
+    Filter filter(x, sigma0, assumed);
 
     const double dt = 1 / o.imu_rate;
     const int steps = static_cast<int>(std::round(o.duration * o.imu_rate));
