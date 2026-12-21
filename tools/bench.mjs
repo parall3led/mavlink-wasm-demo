@@ -22,7 +22,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { evaluate, readTum } from "../evaluation.mjs";
-import { readResults, resultsTrack, streamKind } from "../openvins.mjs";
+import { afterStartup, readResults, resultsTrack, streamKind } from "../openvins.mjs";
 import { defaultImu, outageRadius, parseImu, readTrack } from "../trajectory-lab/model.mjs";
 
 const distance = (a, b) => Math.hypot(a[1] - b[1], a[2] - b[2], a[3] - b[3]);
@@ -181,14 +181,8 @@ export function scoreRun(track, { kind, length, imu = defaultImu, mark } = {}) {
   const s = track.summary;
   if (s) {
     const seconds = list => list.reduce((sum, [a, b]) => sum + b - a, 0);
-    // IMU-only stretches after a 3 s start-up grace (features take a few seconds to
-    // mature after initialization), merged across breaks under 0.2 s: features lost
-    // at a cover still update once.
-    const grace = points[0][0] + 3, later = [];
-    for (const span of s.unaided.map(([a, b]) => [Math.max(a, grace), b]).filter(([a, b]) => b > a)) {
-      if (later.length && span[0] - later.at(-1)[1] < 0.2) later.at(-1)[1] = span[1];
-      else later.push([...span]);
-    }
+    // IMU-only stretches after the start-up grace, as the lab reports them.
+    const later = afterStartup(s.unaided, points[0][0]);
     score.calibration = calibrationMove(s.poses, s.configured ?? undefined);
     Object.assign(score, { zupt: seconds(s.zupt), unaided: seconds(later), warnings: s.warnings.map(m => m.text),
       longestUnaided: later.reduce((best, span) => span[1] - span[0] > best[1] - best[0] ? span : best, [0, 0]) });

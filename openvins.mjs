@@ -139,6 +139,20 @@ function spans(states, holds) {
   return out;
 }
 
+// IMU-only stretches that matter: those after a start-up grace (features take a
+// few seconds to mature after initialization, so every run starts with one),
+// merged across breaks shorter than `join` seconds (features lost at a cover
+// still update once). The lab and the bench scorer both report these.
+export function afterStartup(spans_, initialized, { grace = 3, join = 0.2 } = {}) {
+  if (initialized === null || initialized === undefined) return [];
+  const start = initialized + grace, out = [];
+  for (const [a, b] of spans_.map(([a, b]) => [Math.max(a, start), b]).filter(([a, b]) => b > a)) {
+    if (out.length && a - out.at(-1)[1] < join) out.at(-1)[1] = b;
+    else out.push([a, b]);
+  }
+  return out;
+}
+
 // Poses of the initialized states, segment breaks where the estimator
 // re-initialized, and what happened along the way. The quaternion is OpenVINS
 // q_GtoI in JPL order, numerically the Hamilton q_ItoG that TUM files use.
@@ -201,7 +215,7 @@ export function resultsTrack(results) {
   const parts = ["OpenVINS results"];
   if (!summary.poses.length) parts.push("never initialized");
   if (summary.resets.length) parts.push(summary.resets.length + (summary.resets.length === 1 ? " reset" : " resets"));
-  const zupt = seconds(summary.zupt), unaided = seconds(summary.unaided);
+  const zupt = seconds(summary.zupt), unaided = seconds(afterStartup(summary.unaided, summary.initialized));
   if (zupt) parts.push(`zero-velocity ${zupt.toFixed(1)} s`);
   if (unaided) parts.push(`IMU only ${unaided.toFixed(1)} s`);
   if (summary.warnings.length) parts.push(summary.warnings.map(m => m.text).join("; "));
