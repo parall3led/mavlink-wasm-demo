@@ -115,4 +115,4 @@ lab-test: lab-offline $(TUM_BIN) $(SYNTH_BIN) build/eskf_test
 	$(CXX) $(CXXFLAGS) tests/csv_adapter.cpp -o build/csv_adapter
 	node tests/adapter.mjs
 	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs tests/eskf_wasm.mjs tests/alignment.mjs \
-	  tests/openvins.mjs tests/synth.mjs tests/bench.mjs
+	  tests/openvins.mjs tests/synth.mjs tests/bench.mjs tests/preflight.mjs

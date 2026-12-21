@@ -1,0 +1,9 @@
+%YAML:1.0 # Preflight test fixture: the keys preflight reads, as in an OpenVINS estimator config.
+max_cameras: 1
+gravity_mag: 9.81
+init_window_time: 2.0
+init_imu_thresh: 1.5
+init_gravity_max_angle: 45.0
+init_static_gravity_max_angle: 180.0
+relative_config_imu: "kalibr_imu_chain.yaml"
+relative_config_imucam: "kalibr_imucam_chain.yaml"

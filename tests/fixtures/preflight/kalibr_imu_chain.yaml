@@ -1,0 +1,9 @@
+%YAML:1.0
+# Test fixture in Kalibr imu format (continuous-time densities). Illustrative.
+imu0:
+  accelerometer_noise_density: 0.0021
+  accelerometer_random_walk: 0.00041
+  gyroscope_noise_density: 0.00021
+  gyroscope_random_walk: 0.000011
+  rostopic: /d455/imu
+  update_rate: 200
