@@ -213,8 +213,12 @@ settings and matched samples. Treat exports as potentially private.
 
 ## Test and contribute
 
-Run `make lab-test` for the offline build, C++ writer roundtrip and seeded
-numerical tests. With the repository's Playwright dependencies installed,
-run `npm run test:browser` for desktop, offline and narrow-screen smoke checks.
+Run `make lab-test` for the offline build, the C++ writer roundtrip, the
+pymavlink ODOMETRY fixtures, the filter's Monte Carlo consistency check, the
+WebAssembly filter parity check and the seeded numerical tests. With the
+repository's Playwright dependencies installed, run `npm run test:browser`
+for desktop, offline and narrow-screen smoke checks. Set `CHROME_PATH` to use
+an installed Chrome instead of Playwright's download. `tools/odometry_fixture.py`
+regenerates the MAVLink fixtures with pymavlink.
 When contributing another format, include a small redistributable fixture,
 a unit conversion test and the clock and frame conventions.
