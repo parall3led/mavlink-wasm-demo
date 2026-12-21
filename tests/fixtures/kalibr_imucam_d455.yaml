@@ -1,0 +1,17 @@
+%YAML:1.0
+# Test fixture in Kalibr camchain-imucam format: a D455-like 848x480 camera
+# whose optical frame is close to the IMU frame. Values are illustrative.
+cam0:
+  T_cam_imu:
+    - [0.99995, 0.00700, -0.00400, -0.02750]
+    - [-0.00700, 0.99997, -0.00070, -0.00310]
+    - [0.00400, 0.00073, 0.99999, -0.02360]
+    - [0.0, 0.0, 0.0, 1.0]
+  cam_overlaps: []
+  camera_model: pinhole
+  distortion_coeffs: [-0.045, 0.034, -0.0004, 0.0004]
+  distortion_model: radtan
+  intrinsics: [417.0, 415.0, 421.0, 238.0]
+  resolution: [848, 480]
+  rostopic: /d455/color/image_raw
+  timeshift_cam_imu: 0.0025
