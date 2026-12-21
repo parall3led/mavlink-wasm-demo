@@ -21,7 +21,7 @@
       <p class="sub">Choose a preset or combine effects.</p>
       <div id="controls"></div>
       <label class="fit">Fit to reference
-        <select id="alignment"><option value="none">No alignment</option><option value="origin">Match first position</option><option value="yaw">Fit yaw + translation</option></select>
+        <select id="alignment"><option value="none">No alignment</option><option value="origin">Match first position</option><option value="yaw">Fit yaw + translation</option><option value="se3">Fit rotation + translation (SE3)</option><option value="sim3">Fit rotation, translation + scale (Sim3)</option></select>
       </label>
       <label class="fit" title="Fit only on the start of each segment, as a filter fixes its frame after initialization, and score the rest. A fit over the whole run sees the errors it is scored on.">Fit on
         <select id="window"><option value="0">Whole run</option><option value="2">First 2 s, score the rest</option><option value="5">First 5 s, score the rest</option><option value="10">First 10 s, score the rest</option></select>

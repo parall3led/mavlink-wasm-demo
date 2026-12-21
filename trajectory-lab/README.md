@@ -89,6 +89,7 @@ integration test uses representative message layouts, not a running ROS graph.
 | Dropped samples | Independent per-pose removal probability | A perfect path still has zero matched error after loss. Report retention too. |
 | Accumulated drift | Constant velocity bias along X in cm/s | 5 cm/s over 40 s produces 2 m final error. |
 | Yaw misalignment | Rotation around the first estimate about Z | Yaw fitting removes a rigid rotation while preserving scale error. |
+| Scale error | Every displacement from the first pose stretched by this percentage | Rigid fits leave most of it; Sim(3) removes it exactly and reports scale 1/(1 + k). |
 | Vision outage | Inertial-only propagation for this many seconds in the middle of the run | With the ovss-imu-cal example noise, a 5 s outage ends about 0.8 m off (median), 1 s only a few centimetres. |
 | Claimed uncertainty | The estimate reports this per-axis standard deviation as its covariance | 4 cm claimed against 12 cm of noise gives mean NEES near 27 instead of 3. |
 
@@ -216,6 +217,21 @@ offers it with the peak correlation and an **Apply** button. Speed is
 unaffected by rotation and translation, so the search works before any
 alignment. It smooths speed over one second, searches ±1 s and is never
 applied silently. Large drift or an outage distorts speed and can bias it.
+
+## Rigid and similarity fits
+
+Besides yaw and translation, the lab fits a full rotation and translation
+(SE3) or a rotation, translation and scale (Sim3), the standard choices for
+stereo or VIO and for monocular runs. Both use Horn's closed form with unit
+quaternions: the rotation is the top eigenvector of a 4×4 symmetric matrix
+built from the cross-covariance, found by Jacobi rotations, and the scale is
+that eigenvalue over the estimate's spread. Unlike an SVD solution, it can
+never return a reflection.
+[proofs/rigid_alignment.py](../proofs/rigid_alignment.py) proves the method,
+and `tests/alignment.mjs` checks the code. It recovers random transforms to
+1e-9, no perturbation among 2,000 lowers the fitted cost, and the nested
+fits order as Sim3 ≤ SE3 ≤ yaw ≤ origin. A mirrored run still gets a proper
+rotation, and collinear runs are reported as unobservable.
 
 ## Held-out alignment and intervals
 

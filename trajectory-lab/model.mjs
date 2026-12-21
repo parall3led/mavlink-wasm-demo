@@ -1,7 +1,7 @@
 import { evaluate, readTum, multiply, aboutZ } from "../evaluation.mjs";
 import { closure, relativeDrift, quantile } from "./metrics.mjs";
 
-export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, claimed: 0, outage: 0,
+export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, scale: 0, claimed: 0, outage: 0,
   alignment: "none", fitWindow: 0, seed: 455 };
 
 // Kalibr continuous-time noise densities. The default is the example output
@@ -33,6 +33,7 @@ export const presets = {
   loss: { loss: 35 },
   drift: { drift: 6 },
   yaw: { yaw: 18 },
+  scale: { scale: 8 },
   claimed: { noise: 12, claimed: 4 },
   outage: { outage: 5 },
 };
@@ -278,7 +279,10 @@ export function simulate(source, options) {
   const turn = aboutZ(angle);
   const variance = (claimed / 100) ** 2;
   const reported = claimed > 0 ? [variance, 0, 0, variance, 0, variance] : null;
-  const [start, x0, y0] = source[0];
+  const [start, x0, y0, z0] = source[0];
+  // A scale error stretches every displacement from the first pose, as an
+  // unresolved monocular scale does. Only a Sim(3) fit removes it.
+  const stretch = 1 + (options.scale || 0) / 100;
   const inertial = outageErrors(source, options.outage || 0, options.imu || defaultImu, seed);
   const points = [];
   for (const [index, [time, x, y, z, attitude, covariance, floor]] of source.entries()) {
@@ -290,21 +294,22 @@ export function simulate(source, options) {
     // bit-exact source values when a given perturbation is off.
     const bias = drift / 100 * (time - start);
     let px, py;
-    if (!yaw && bias === 0) {
+    if (!yaw && bias === 0 && stretch === 1) {
       px = x; py = y;
-    } else if (!yaw) {
+    } else if (!yaw && stretch === 1) {
       px = x + bias; py = y;
     } else {
-      const dx = (x - x0) + bias;
-      const dy = y - y0;
+      const dx = ((x - x0) + bias) * stretch;
+      const dy = (y - y0) * stretch;
       px = x0 + dx * Math.cos(angle) - dy * Math.sin(angle);
       py = y0 + dx * Math.sin(angle) + dy * Math.cos(angle);
     }
+    const pz = stretch === 1 ? z : z0 + (z - z0) * stretch;
     const point = [
       time + clock / 1000,
       px + sigma * normal(),
       py + sigma * normal(),
-      z + sigma * normal(),
+      pz + sigma * normal(),
     ];
     let pose = attitude && (yaw ? multiply(turn, attitude) : attitude);
     const lost = inertial[index];

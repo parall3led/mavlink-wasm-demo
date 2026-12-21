@@ -108,6 +108,12 @@ try {
   await page.click("#apply-offset");
   assert.ok(Math.abs(Number(await page.inputValue("#clock"))) <= 10, "the suggestion undoes the 400 ms shift");
   assert.ok(parseFloat(await page.textContent("#rmse")) < 0.02);
+  await preset("Scale error");
+  await page.selectOption("#alignment", "se3");
+  assert.ok(parseFloat(await page.textContent("#rmse")) > 0.1, "a rigid fit cannot remove scale");
+  await page.selectOption("#alignment", "sim3");
+  assert.equal(await page.textContent("#rmse"), "0.000 m");
+  assert.match(await page.textContent("#note"), /Fitted scale 0\.9259\./);
   await preset("Vision outage");
   assert.ok(parseFloat(await page.textContent("#rmse")) > 0.1);
   assert.match(await page.textContent("#imu-hold"), /^95% within 10 cm for 1\.5 s · 1 m for 4\.1 s$/);
