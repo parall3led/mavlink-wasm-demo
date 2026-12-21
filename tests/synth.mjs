@@ -116,3 +116,20 @@ test("bad calibration files are refused with a reason", () => {
   assert.throws(() => execFileSync(bin, ["--imucam", fixture("kalibr_imu_d455.yaml"), "--imu", fixture("kalibr_imu_d455.yaml")],
     { stdio: "pipe" }), /missing T_cam_imu/);
 });
+
+test("a loop with --pause stops on the mark straight across from the start", () => {
+  // 800 Hz keeps the trapezoidal integrator's own error small over the 56 s route.
+  const { stream, truth, info } = synth(["--route", "loop", "--length", "50", "--pause", "3", "--no-images", "--imu-noise-scale", "0",
+    "--imu-rate", "800"]);
+  const start = truth[0];
+  const still = truth.filter((p, i) => i && Math.hypot(p[1] - truth[i-1][1], p[2] - truth[i-1][2], p[3] - truth[i-1][3]) < 1e-9 &&
+    Math.abs(p[1] + start[1]) < 1e-6);
+  assert.ok(still.length >= 290, `${still.length} still truth rows at the mark`);
+  assert.ok(Math.abs(Math.hypot(still[0][1] - start[1], still[0][2] - start[2]) - info.mark) < 1e-6);
+  assert.ok(info.mark > 15 && info.mark < 20, `mark ${info.mark}`);
+  // The pause keeps the IMU consistent with the truth.
+  const error = integrate(stream, truth);
+  assert.ok(error.position < 0.05 && error.attitude < 1e-3, JSON.stringify(error));
+  // The outage route keeps its cover in mid-motion, so it takes no pause.
+  assert.throws(() => synth(["--route", "outage", "--pause", "3", "--no-images"]), /--pause applies to the loop route/);
+});

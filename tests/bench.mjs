@@ -80,11 +80,28 @@ test("the session record and CLI on a real OpenVINS result stream", () => {
   assert.ok(runs[0].score.zupt > 0);
   assert.match(runs[1].error, /sensor stream/);
   const text = report(runs, summary, { unit: "D455 #1", calibration: "kalibr", config: "abc123", date: "2026-12-22" });
-  assert.match(text, /\| 2026-12-22 \| D455 #1 \| kalibr \| abc123 \| still_zupt_a \| \d+\.\d{3} \| \d+\.\d{2}% \| max drift/);
+  assert.match(text, /\| 2026-12-22 \| D455 #1 \| kalibr \| abc123 \| still_zupt_a \| \d+\.\d{3} \|  \| max drift/);
   assert.match(text, /\| loop20_a \| \| \| loop20_a\.ovvr is a sensor stream/);
   const cli = spawnSync(process.execPath, [new URL("../tools/bench.mjs", import.meta.url).pathname, "--json", join(dir, "still_zupt_a.ovvr")], { encoding: "utf8" });
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(JSON.parse(cli.stdout).summary[0].group, "still_zupt");
   const failing = spawnSync(process.execPath, [new URL("../tools/bench.mjs", import.meta.url).pathname, join(dir, "loop20_a.ovvr")], { encoding: "utf8" });
   assert.equal(failing.status, 1);
+});
+
+test("loop with a stop on a measured mark: scale from the out and back legs", () => {
+  // A 3% long estimate of a loop whose halfway mark is 10 m straight across.
+  const r = 10 / 2, D = 10, s = 1.03;
+  const run = track(t => {
+    const u = t < 15 ? Math.PI * t / 15 : t < 18 ? Math.PI : t < 33 ? Math.PI * (1 + (t - 18) / 15) : 2 * Math.PI;
+    return [s * r * (1 - Math.cos(u)), s * r * Math.sin(u), 0];
+  }, 34);
+  // Walking jitter must not hide the rests.
+  run.points.forEach((p, i) => { p[3] += 0.001 * Math.sin(37 * i); });
+  const score = scoreRun(run, { kind: "loop", mark: D });
+  assert.ok(Math.abs(score.mark.out - s * D) < 0.01 && Math.abs(score.mark.back - s * D) < 0.01, JSON.stringify(score.mark));
+  assert.ok(Math.abs(score.scale - 0.03) < 0.001, `scale ${score.scale}`);
+  assert.ok(score.mark.at > 16 && score.mark.at < 20);
+  // Without a stop there is no mark to find.
+  assert.equal(scoreRun(track(t => [t, 0, 0], 20), { kind: "loop", mark: 10 }).mark, null);
 });
