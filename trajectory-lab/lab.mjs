@@ -1,4 +1,5 @@
-import { demo, neutral, presets, readRecording, run, locate, gridTicks } from "./model.mjs";
+import { demo, neutral, presets, readTrack, run, locate, gridTicks } from "./model.mjs";
+import { decodeTrack } from "../evaluation.mjs";
 
 const el = id => document.getElementById(id);
 const controls = [
@@ -7,8 +8,9 @@ const controls = [
   ["loss", "Dropped samples", 0, 90, 1, "%", "Each pose has this probability of being discarded. Look at retention as well as RMSE. Missing samples contribute no error."],
   ["drift", "Accumulated drift", -15, 15, 0.5, "cm/s", "A constant velocity bias along X creates a position error that grows with elapsed time."],
   ["yaw", "Yaw misalignment", -90, 90, 1, "°", "Rotate the estimate around its first pose. Try fitting yaw and translation to isolate the residual error."],
+  ["claimed", "Claimed uncertainty", 0, 50, 1, "cm", "The estimate reports this standard deviation per axis as its covariance. Mean NEES near 3 means the claim matches the actual error. Far above 3 means the filter is overconfident, below 3 that it is too cautious."],
 ];
-let reference = demo(), source = reference;
+let reference = demo(), source = reference, resets = [], origin = "";
 let names = ["Figure eight"], settings = {...neutral, ...presets.drift};
 let report, cursor = 0, active = "drift", playing = false, last = 0, frame, queued;
 const blue = "#087b86", orange = "#df512e";
@@ -39,6 +41,7 @@ el("alignment").onchange = () => { settings.alignment = el("alignment").value; r
 el("reset").onclick = () => { settings = {...neutral}; active = ""; refresh(); };
 el("restore").onclick = () => {
   source = reference = demo();
+  resets = []; origin = "";
   names = ["Figure eight"];
   settings = {...neutral, ...presets.drift};
   active = "drift";
@@ -51,8 +54,9 @@ function refresh() {
   el("restore").hidden = names[0] === "Figure eight" && names.length === 1;
   el("meta").textContent = [
     el("restore").hidden ? "Synthetic" : source === reference ? "Simulated estimate" : "Paired recordings",
-    source.length.toLocaleString() + " poses", formatTime(source.at(-1)[0]-source[0][0])
-  ].join("  ·  ");
+    source.length.toLocaleString() + " poses", formatTime(source.at(-1)[0]-source[0][0]),
+    origin, resets.length ? resets.length + (resets.length === 1 ? " reset" : " resets") : ""
+  ].filter(Boolean).join("  ·  ");
   for (const [key,,,,,unit] of controls) {
     const input = el(key);
     input.value = settings[key];
@@ -63,13 +67,14 @@ function refresh() {
   el("note").textContent = controls.find(row => row[0] === active)?.at(-1) ||
     "Start from the original positions. Select any experiment name to apply a preset.";
   try {
-    report = run(reference, source, settings);
+    report = run(reference, source, settings, resets);
   } catch (error) {
     report = null;
     el("plots").hidden = el("export").disabled = true;
     el("error").hidden = false;
     el("error").textContent = error.message;
     for (const key of ["rmse","p95","matched","kept"]) el(key).textContent = "—";
+    el("quality").hidden = true;
     return;
   }
   el("plots").hidden = el("export").disabled = false;
@@ -77,6 +82,17 @@ function refresh() {
   for (const key of ["rmse","p95"]) el(key).innerHTML = numeric(report[key]) + " <small>m</small>";
   el("matched").innerHTML = report.matched.toLocaleString() + " <small>/ " + report.original.toLocaleString() + "</small>";
   el("kept").textContent = percent(report.retained);
+  const {rotation, consistency, segments} = report;
+  el("rotation").parentNode.hidden = !rotation;
+  if (rotation) el("rotation").innerHTML = rotation.rmse.toFixed(2) + " <small>° RMS</small>";
+  el("nees").parentNode.hidden = el("inside").parentNode.hidden = !consistency;
+  if (consistency) {
+    el("nees").innerHTML = consistency.mean.toFixed(2) + " <small>/ 3</small>";
+    el("inside").textContent = percent(consistency.inside);
+  }
+  el("segments").parentNode.hidden = segments.length < 2;
+  el("segments").textContent = segments.length;
+  el("quality").hidden = !rotation && !consistency && segments.length < 2;
   if (settings.alignment !== "none") el("note").textContent += " Before fitting, RMSE was " + numeric(report.raw) + " m.";
   render();
 }
@@ -137,7 +153,7 @@ function trackLayer(samples) {
     ctx.beginPath();
     let gap=true;
     for(let i=0;i<samples.length;i++) {
-      if(i && samples[i].time-samples[i-1].time>report.maxGap+1e-6) gap=true;
+      if(i && broken(samples,i)) gap=true;
       if(i%stride && i!==samples.length-1) continue;
       const p=samples[i][field], x=X(p[a]), y=Y(p[b]);
       if(gap){ctx.moveTo(x,y);ctx.fillRect(x-1.5,y-1.5,3,3);}
@@ -158,24 +174,43 @@ function trackLayer(samples) {
   };
 }
 
+// Lines break at reference gaps and at estimator resets.
+const broken=(samples,i)=>samples[i].time-samples[i-1].time>report.maxGap+1e-6||samples[i].segment!==samples[i-1].segment;
+
 let markTrack, markTrace;
 function traceLayer(samples) {
   const plot=layer(el("trace")), {ctx,w,h}=plot;
-  const top=Math.max(report.max,0.01), t0=samples[0].time, duration=samples.at(-1).time-t0;
-  const X=t=>56+(w-66)*(t-t0)/duration, Y=v=>h-17-(h-32)*v/top;
+  const bounded=samples.filter(s=>s.bound!==undefined);
+  const widest=bounded.reduce((m,s)=>Math.max(m,s.bound),0);
+  const top=Math.max(report.max,Math.min(widest,4*report.max),0.01), t0=samples[0].time, duration=samples.at(-1).time-t0;
+  const X=t=>56+(w-66)*(t-t0)/duration, Y=v=>h-17-(h-32)*Math.min(v,top*1.04)/top;
   for(const value of [0,top/2,top]) {
     line(ctx,56,Y(value),w-10,Y(value),"#dce6e5");
     ctx.fillText(numeric(value),0,Y(value)+3);
   }
-  ctx.fillStyle=orange;
-  ctx.beginPath();
-  for(let i=0;i<samples.length;i++) {
-    const {time,error}=samples[i];
-    if(!i || time-samples[i-1].time>report.maxGap+1e-6) {
-      ctx.moveTo(X(time),Y(error)); ctx.fillRect(X(time)-1,Y(error)-1,2,2);
-    } else ctx.lineTo(X(time),Y(error));
+  for(const reset of report.resets) {
+    if(reset<t0||reset>samples.at(-1).time) continue;
+    ctx.setLineDash([2,3]); line(ctx,X(reset),5,X(reset),h-17,"#7b5aa6",1.2); ctx.setLineDash([]);
+    ctx.fillStyle="#7b5aa6"; ctx.fillText("reset",X(reset)+4,12);
   }
-  ctx.lineWidth=1.7; ctx.strokeStyle=orange; ctx.stroke();
+  const trace=(field,color,width,dash)=>{
+    ctx.beginPath();
+    for(let i=0;i<samples.length;i++) {
+      const {time}=samples[i], value=samples[i][field];
+      if(value===undefined) continue;
+      if(!i || broken(samples,i) || samples[i-1][field]===undefined) ctx.moveTo(X(time),Y(value));
+      else ctx.lineTo(X(time),Y(value));
+    }
+    ctx.setLineDash(dash); ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke(); ctx.setLineDash([]);
+  };
+  ctx.fillStyle=orange;
+  for(let i=0;i<samples.length;i++) if(!i || broken(samples,i))
+    ctx.fillRect(X(samples[i].time)-1,Y(samples[i].error)-1,2,2);
+  trace("error",orange,1.7,[]);
+  if(bounded.length) {
+    ctx.globalAlpha=.85; trace("bound","#ffffff",3.2,[]); ctx.globalAlpha=1;
+    trace("bound","#152c36",1.6,[6,4]);
+  }
   el("trace").onclick=e=>{
     pause(); el("seek").value=(e.offsetX-56)/(w-66); seek();
   };
@@ -198,7 +233,9 @@ function seek() {
   cursor=el("seek").valueAsNumber*length;
   const sample=rows[locate(rows,rows[0].time+cursor)];
   markTrack(sample); markTrace(sample);
-  el("at").textContent=numeric(sample.error)+" m";
+  el("at").textContent=numeric(sample.error)+" m"+
+    (sample.bound===undefined?"":"  ·  95% bound "+numeric(sample.bound)+" m")+
+    (sample.rotation===undefined?"":"  ·  "+sample.rotation.toFixed(2)+"°");
   el("time").textContent=formatTime(cursor)+" / "+formatTime(length);
 }
 function pause() {
@@ -230,17 +267,39 @@ window.addEventListener("resize",render);
 
 el("load").onclick=()=>{el("problem").textContent="";el("files").reset();el("importer").showModal();};
 el("close").onclick=()=>el("importer").close();
+// The WASM parser loads only when a MAVLink recording is imported.
+let parser;
+function mavlink() {
+  return parser ??= new Promise((resolve, reject) => {
+    const start = () => {
+      const binary = window.MAVLINK_WASM_BASE64;
+      resolve(window.createMavlinkModule(binary ?
+        {wasmBinary: Uint8Array.from(atob(binary), c => c.charCodeAt(0))} : {}));
+    };
+    if (window.createMavlinkModule) return start();
+    const script = document.createElement("script");
+    script.src = new URL("../mavlink_wasm.js", location.href).href;
+    script.onload = start;
+    script.onerror = () => { parser = null; reject(Error("Could not load the MAVLink parser.")); };
+    document.head.append(script);
+  });
+}
 async function read(file) {
   if(file.size>16*1024*1024) throw Error("Each recording must fit within 16 MiB.");
-  return readRecording(await file.text());
+  if(!/\.(bin|tlog|mavlink)$/i.test(file.name)) return {...readTrack(await file.text()), origin:""};
+  const track=decodeTrack(new Uint8Array(await file.arrayBuffer()), await mavlink());
+  if(track.points.length<3) throw Error("Found "+track.points.length+" usable MAVLink poses. Use LOCAL_POSITION_NED or ODOMETRY with at least 3.");
+  if(track.points.length>50000) throw Error("Use 3 to 50,000 poses.");
+  return {...track, origin: track.message+(track.failed?", "+track.failed+" failed poses excluded":"")};
 }
 el("files").onsubmit=async event=>{
   event.preventDefault();
   const first=el("ref").files[0], second=el("est").files[0];
   try {
     const [a,b]=await Promise.all([read(first),second?read(second):null]);
-    run(a,b||a,neutral);
-    reference=a; source=b||a;
+    const estimate=b||a;
+    run(a.points,estimate.points,neutral,estimate.resets);
+    reference=a.points; source=estimate.points; resets=estimate.resets; origin=estimate.origin;
     names=second?[first.name,second.name]:[first.name];
     settings={...neutral};active="";
     el("importer").close();refresh();
@@ -248,8 +307,8 @@ el("files").onsubmit=async event=>{
 };
 el("export").onclick=()=>{
   const link=document.createElement("a");
-  const data={...report,names,reference,source:source===reference?null:source,
-    model:"trajectory-lab/1", settingsUnits:{clock:"ms",noise:"cm",loss:"%",drift:"cm/s",yaw:"deg"}};
+  const data={...report,names,reference,source:source===reference?null:source,sourceResets:resets,
+    model:"trajectory-lab/1", settingsUnits:{clock:"ms",noise:"cm",loss:"%",drift:"cm/s",yaw:"deg",claimed:"cm"}};
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
   link.download="trajectory-lab.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);

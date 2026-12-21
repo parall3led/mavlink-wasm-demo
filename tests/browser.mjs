@@ -41,7 +41,8 @@ console.log(`serving ${root} at ${url}`);
 
 let browser;
 try {
-  browser = await chromium.launch();
+  // CHROME_PATH runs the suite against an installed Chrome instead of the Playwright download.
+  browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -109,6 +110,10 @@ try {
   assert.ok(parseFloat(await page.textContent("#rmse")) > 0);
   await page.selectOption("#alignment", "yaw");
   assert.equal(await page.textContent("#rmse"), "0.000 m");
+  assert.equal(await page.textContent("#rotation"), "0.00 ° RMS");
+  await preset("Claimed uncertainty");
+  assert.ok(parseFloat(await page.textContent("#nees")) > 20, "4 cm claimed against 12 cm noise is overconfident");
+  assert.ok(await page.isVisible("#inside"));
   await page.click("#play");
   await page.waitForSelector('[aria-label="Pause"]');
   await page.click("#play");
@@ -125,10 +130,22 @@ try {
   const lab = JSON.parse(await readFile(await (await exported).path(), "utf8"));
   assert.equal(lab.model, "trajectory-lab/1");
   assert.equal(lab.matched, 3);
+  assert.ok(await page.isHidden("#quality"));
+  const odometry = path.join(root, "tests/fixtures/odometry_pymavlink.bin");
+  const importOdometry = async () => {
+    await page.click("#load");
+    await page.setInputFiles("#ref", odometry);
+    await page.click("#files .primary");
+    await page.getByText(/ODOMETRY, 1 failed poses excluded/).waitFor();
+    assert.equal(await page.textContent("#segments"), "2");
+    assert.equal(await page.textContent("#rotation"), "0.00 ° RMS");
+  };
+  await importOdometry();
   await page.setViewportSize({width: 390, height: 844});
   await page.goto(pathToFileURL(path.join(root, "build/trajectory-lab.html")).href);
   await page.waitForSelector("#rmse:not(:empty)");
   await preset("Sensor noise");
+  await importOdometry();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log("Playback, controls, profiles, and local file recovery passed");

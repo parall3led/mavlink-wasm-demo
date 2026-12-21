@@ -54,11 +54,23 @@ and can hide a constant heading or origin error. Report the unaligned result
 alongside any aligned result. Do not compare runs with different evaluation
 settings without explaining the difference.
 
+With estimator resets, from a `# reset` line, a CSV `reset` column or an
+ODOMETRY reset counter, each segment between resets is fitted separately.
+Report the number of segments with the result.
+
 For each matched point the error is the Euclidean distance in metres.
 RMSE is the square root of the sample mean squared distance. P95 uses the
 nearest rank rounded up. Maximum error is the largest distance. Samples
 are weighted equally. No outlier rejection or automatic time search is used.
 The chart shows horizontal projections, while metrics include all three axes.
+
+When both inputs carry attitude, the attitude error is the angle of the
+relative rotation between the fitted estimate attitude and the slerp-interpolated
+reference, in degrees. When the estimate carries a position covariance, NEES is
+eᵀ(R C Rᵀ)⁻¹e for the 3D error e, the covariance C and the fitted yaw rotation R.
+Matrices that are not positive definite are skipped. The lab reports the mean
+and the fraction at or below the chi-square 95% value for three degrees of
+freedom, 7.81.
 
 ## Reproducible software baseline
 

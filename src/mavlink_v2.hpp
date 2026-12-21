@@ -1,9 +1,12 @@
 // mavlink_v2.hpp — minimal, header-only MAVLink v2 encode/decode.
 //
 // Shared by the host ping program and the unit tests. No MAVLink C library,
-// no dependencies beyond C++17. Supports only the three messages this repo
-// cares about (HEARTBEAT, PING, STATUSTEXT). CRC is X.25 bit-by-bit, same
-// byte-for-byte as pymavlink / ArduPilot.
+// no dependencies beyond C++17. Supports only the messages this repo cares
+// about (HEARTBEAT, PING, LOCAL_POSITION_NED, STATUSTEXT, ODOMETRY). CRC is
+// X.25 bit-by-bit, same byte-for-byte as pymavlink / ArduPilot.
+//
+// MAVLink 2 senders may drop trailing zero bytes from a payload. The parser
+// keeps the received length; readers must treat missing bytes as zero.
 
 #pragma once
 
@@ -18,6 +21,7 @@ inline constexpr uint32_t MSG_ID_HEARTBEAT         = 0;
 inline constexpr uint32_t MSG_ID_PING              = 4;
 inline constexpr uint32_t MSG_ID_LOCAL_POSITION_NED = 32;
 inline constexpr uint32_t MSG_ID_STATUSTEXT        = 253;
+inline constexpr uint32_t MSG_ID_ODOMETRY          = 331;
 
 // CRC_EXTRA bytes come from the MAVLink dialect XML (common.xml) and are
 // stable across every MAVLink v2 dialect currently in flight.
@@ -25,6 +29,11 @@ inline constexpr uint8_t CRC_EXTRA_HEARTBEAT          = 50;
 inline constexpr uint8_t CRC_EXTRA_PING               = 237;
 inline constexpr uint8_t CRC_EXTRA_LOCAL_POSITION_NED = 185;
 inline constexpr uint8_t CRC_EXTRA_STATUSTEXT         = 83;
+inline constexpr uint8_t CRC_EXTRA_ODOMETRY           = 91;
+
+// ODOMETRY (331) is 230 bytes plus three extension bytes: reset_counter,
+// estimator_type and quality.
+inline constexpr uint8_t ODOMETRY_LEN = 233;
 
 // X.25 CRC, single-byte accumulate. Init with 0xFFFF; feed every byte
 // after the STX (header + payload + CRC_EXTRA), then compare the two-byte
@@ -45,6 +54,7 @@ inline uint8_t crc_extra_for_msgid(uint32_t msgid) {
         case MSG_ID_PING:               return CRC_EXTRA_PING;
         case MSG_ID_LOCAL_POSITION_NED: return CRC_EXTRA_LOCAL_POSITION_NED;
         case MSG_ID_STATUSTEXT:         return CRC_EXTRA_STATUSTEXT;
+        case MSG_ID_ODOMETRY:           return CRC_EXTRA_ODOMETRY;
         default:                        return 0;
     }
 }
