@@ -61,7 +61,7 @@ $(ESKF_BIN): src/eskf_sim.cpp src/eskf_sim.hpp src/eskf.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ src/eskf_sim.cpp
 
-build/eskf_test: tests/eskf_test.cpp src/eskf_sim.hpp src/eskf.hpp
+build/eskf_test: tests/eskf_test.cpp src/eskf_sim.hpp src/eskf.hpp src/eskf_observability.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ tests/eskf_test.cpp
 

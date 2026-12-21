@@ -187,6 +187,21 @@ fixes the heading is weakly observable, so the attitude covariance and error
 grow slowly too. A test checks the WebAssembly build against the native one
 row by row.
 
+### What the fixes can and cannot see: observability
+
+`src/eskf_observability.hpp` computes the observability Gramian of position
+fixes along a motion. At rest or at constant velocity, 4 of the 15 error
+directions are invisible to any estimator: heading, the gyro's z bias, and
+two pairs where a tilt and an accelerometer bias cancel in the measured
+specific force. A level turn adds horizontal acceleration and makes heading
+observable (rank 12); the figure eight makes all 15 observable. Its weakest
+direction is still only 1.6e-10 of the strongest, which is why heading
+converges slowly in the filter runs. The null space at rest is proved in
+[proofs/observability.py](../proofs/observability.py) and checked on the
+coded transition in `tests/eskf_test.cpp`. For VIO testing, the takeaway is
+that a run needs turns and accelerations, not only straight walking, before
+heading and biases can be judged.
+
 ### How close to optimal: the Cramér–Rao bound
 
 Beside the filter, the simulator propagates the posterior Cramér–Rao bound

@@ -10,7 +10,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
 failed = []
-for script in ["yaw_alignment.py", "rigid_alignment.py", "covariance.py", "inertial_drift.py", "constants.py"]:
+for script in ["yaw_alignment.py", "rigid_alignment.py", "covariance.py", "inertial_drift.py", "observability.py", "constants.py"]:
     print(f"== {script}")
     try:
         runpy.run_path(str(here / script), run_name="__main__")
