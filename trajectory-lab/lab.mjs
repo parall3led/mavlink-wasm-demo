@@ -2,6 +2,7 @@ import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTi
   outageRadius, outageHold } from "./model.mjs";
 import { rmseInterval, suggestOffset } from "./metrics.mjs";
 import { decodeTrack } from "../evaluation.mjs";
+import { readResults, resultsTrack, streamKind } from "../openvins.mjs";
 
 const el = id => document.getElementById(id);
 const controls = [
@@ -396,7 +397,16 @@ function wasm(name, factory, label) {
 }
 const mavlink = () => wasm("mavlink", "createMavlinkModule", "MAVLink parser");
 async function read(file) {
-  if(file.size>16*1024*1024) throw Error("Each recording must fit within 16 MiB.");
+  // OpenVINS replay output (its stdout) can be long: tracks and points ride along with the poses.
+  const head=new Uint8Array(await file.slice(0,4).arrayBuffer()), kind=streamKind(head);
+  if(file.size>(kind==="OVVR"?256:16)*1024*1024) throw Error("Each recording must fit within "+(kind==="OVVR"?256:16)+" MiB.");
+  if(kind==="OVSS") throw Error("That is the replay's input. Import what ov_msckf_replay wrote: its stdout (OVVR results) or its --tum file.");
+  if(kind==="OVVR") {
+    const track=resultsTrack(readResults(new Uint8Array(await file.arrayBuffer())));
+    if(track.points.length<3) throw Error("Found "+track.points.length+" initialized OpenVINS poses: "+track.message+".");
+    if(track.points.length>50000) throw Error("Use 3 to 50,000 poses.");
+    return {...track, origin: track.message};
+  }
   if(!/\.(bin|tlog|mavlink)$/i.test(file.name)) return {...readTrack(await file.text()), origin:""};
   const track=decodeTrack(new Uint8Array(await file.arrayBuffer()), await mavlink());
   if(track.points.length<3) throw Error("Found "+track.points.length+" usable MAVLink poses. Use LOCAL_POSITION_NED or ODOMETRY with at least 3.");

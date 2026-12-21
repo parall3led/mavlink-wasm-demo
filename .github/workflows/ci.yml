@@ -77,6 +77,7 @@ jobs:
             style.css
             replay.js
             evaluation.mjs
+            openvins.mjs
             workbench.mjs
             main.js
             diagnostics.js
