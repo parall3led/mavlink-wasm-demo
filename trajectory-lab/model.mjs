@@ -1,43 +1,85 @@
-import { evaluate, parseTum } from "../evaluation.mjs";
+import { evaluate, readTum, multiply, aboutZ } from "../evaluation.mjs";
 
-export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, alignment: "none", seed: 455 };
+export const neutral = { clock: 0, noise: 0, loss: 0, drift: 0, yaw: 0, claimed: 0, alignment: "none", seed: 455 };
 export const presets = {
   clock: { clock: 400 },
   noise: { noise: 12 },
   loss: { loss: 35 },
   drift: { drift: 6 },
   yaw: { yaw: 18 },
+  claimed: { noise: 12, claimed: 4 },
 };
 
+// Attitude follows the direction of travel: yaw from the horizontal
+// velocity, nose-up pitch from the climb angle, no roll.
 export function demo() {
   return Array.from({ length: 1201 }, (_, i) => {
     const t = i / 30;
     const u = t * Math.PI / 20;
+    const dx = -9 * Math.sin(u) + 3.3 * Math.cos(3*u);
+    const dy = 6.6 * Math.cos(2*u) - 1.55 * Math.sin(u);
+    const dz = 2.4 * Math.cos(3*u);
+    const pitch = Math.atan2(dz, Math.hypot(dx, dy));
+    const attitude = multiply(aboutZ(Math.atan2(dy, dx)), [0, -Math.sin(pitch/2), 0, Math.cos(pitch/2)]);
     return [t, 9 * Math.cos(u) + 1.1 * Math.sin(3*u),
-      3.3 * Math.sin(2*u) + 1.55 * Math.cos(u), 0.8 * Math.sin(3*u)];
+      3.3 * Math.sin(2*u) + 1.55 * Math.cos(u), 0.8 * Math.sin(3*u), attitude];
   });
 }
 
-export function readRecording(text) {
+const column = name => name.trim().toLowerCase();
+
+// CSV needs timestamp,x,y,z. Optional columns: qx,qy,qz,qw for attitude,
+// pxx,pxy,pxz,pyy,pyz,pzz for position covariance in m², and reset for an
+// estimator reset counter. TUM may also use the 20-column OpenVINS form.
+export function readTrack(text) {
   const lines = text.trim().split(/\r?\n/).map(line => line.split("#")[0].trim()).filter(Boolean);
-  let points;
+  let points, resets = [];
   if (lines[0]?.includes(",")) {
-    const header = lines.shift().split(",").map(v => v.trim().toLowerCase());
-    const indices = ["timestamp", "x", "y", "z"].map(key => header.indexOf(key));
+    const header = lines.shift().split(",").map(column);
+    const find = keys => keys.map(key => header.indexOf(key));
+    const indices = find(["timestamp", "x", "y", "z"]);
     if (indices.includes(-1)) throw Error("CSV needs columns timestamp,x,y,z in seconds and metres.");
+    const groups = [["attitude", find(["qx", "qy", "qz", "qw"])],
+      ["covariance", find(["pxx", "pxy", "pxz", "pyy", "pyz", "pzz"])]];
+    for (const [name, keys] of groups)
+      if (keys.includes(-1) && !keys.every(k => k === -1)) throw Error(`CSV ${name} needs all of its columns.`);
+    const reset = header.indexOf("reset");
+    let counter;
     points = lines.map((line, i) => {
       const fields = line.split(",");
-      const row = indices.map(k => fields[k]?.trim() ? Number(fields[k]) : NaN);
+      const number = k => fields[k]?.trim() ? Number(fields[k]) : NaN;
+      const row = indices.map(number);
       if (!row.every(Number.isFinite)) throw Error("Invalid CSV position at row " + (i+2));
+      for (const [name, keys] of groups) {
+        if (keys[0] === -1) { row.push(undefined); continue; }
+        const values = keys.map(number);
+        if (!values.every(Number.isFinite)) throw Error(`Invalid CSV ${name} at row ${i+2}`);
+        if (name === "attitude") {
+          const n = Math.hypot(...values);
+          if (!(n > 1e-9)) throw Error("Invalid CSV attitude at row " + (i+2));
+          row.push(values.map(v => v / n));
+        } else row.push(values);
+      }
+      if (reset >= 0) {
+        const value = number(reset);
+        if (!Number.isFinite(value)) throw Error("Invalid CSV reset at row " + (i+2));
+        if (counter !== undefined && value !== counter) resets.push(row[0]);
+        counter = value;
+      }
+      while (row.length > 4 && row.at(-1) === undefined) row.pop();
       return row;
     });
-  } else points = parseTum(text);
-  if (points.length < 3 || points.length > 50000) throw Error("Use 3 to 50,000 TUM poses.");
+  } else ({ points, resets } = readTum(text));
+  if (points.length < 3 || points.length > 50000) throw Error("Use 3 to 50,000 poses.");
   for (let i = 0; i < points.length; i++) {
     if (i && points[i][0] <= points[i-1][0]) throw Error("Timestamps must increase on every row.");
-    if (points[i].some(v => Math.abs(v) > 1e11)) throw Error("Check units. Use seconds and metres.");
+    if (points[i].slice(0, 4).some(v => Math.abs(v) > 1e11)) throw Error("Check units. Use seconds and metres.");
   }
-  return points;
+  return { points, resets };
+}
+
+export function readRecording(text) {
+  return readTrack(text).points;
 }
 
 function random(seed) {
@@ -50,13 +92,17 @@ function random(seed) {
 
 export function simulate(source, options) {
   const { clock, noise, loss, drift, yaw, seed } = options;
+  const claimed = options.claimed || 0;
   const uniform = random(seed);
   const drop = random(seed ^ 0x5f3759df);
   const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
   const angle = yaw * Math.PI / 180;
+  const turn = aboutZ(angle);
+  const variance = (claimed / 100) ** 2;
+  const reported = claimed > 0 ? [variance, 0, 0, variance, 0, variance] : null;
   const [start, x0, y0] = source[0];
   const points = [];
-  for (const [time, x, y, z] of source) {
+  for (const [time, x, y, z, attitude, covariance] of source) {
     // Draw noise even for discarded samples so changing loss preserves shared observations.
     const sigma = noise / 100;
     // Drift along the source-frame X axis first, then yaw-rotate the full
@@ -81,16 +127,20 @@ export function simulate(source, options) {
       py + sigma * normal(),
       z + sigma * normal(),
     ];
+    const reportedCovariance = reported || covariance;
+    if (attitude || reportedCovariance) point.push(attitude && (yaw ? multiply(turn, attitude) : attitude));
+    if (reportedCovariance) point.push(reportedCovariance);
     if (drop() >= loss / 100) points.push(point);
   }
   return points;
 }
 
-export function run(reference, source, settings) {
+export function run(reference, source, settings, resets = []) {
   const estimate = simulate(source, settings);
-  const report = evaluate(estimate, reference, { alignment: settings.alignment, maxGap: 0.1 });
+  const shifted = resets.map(t => t + settings.clock / 1000);
+  const report = evaluate(estimate, reference, { alignment: settings.alignment, maxGap: 0.1, resets: shifted });
   const raw = settings.alignment === "none" ? report.rmse :
-    evaluate(estimate, reference, {maxGap: 0.1}).rmse;
+    evaluate(estimate, reference, {maxGap: 0.1, resets: shifted}).rmse;
   return { ...report, raw, settings: {...settings}, original: source.length,
     retained: estimate.length / source.length, matchedFraction: report.matched / source.length };
 }

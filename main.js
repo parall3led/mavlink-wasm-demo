@@ -9,6 +9,7 @@ const MSG_IDS = {
   4:   "PING",
   32:  "LOCAL_POSITION_NED",
   253: "STATUSTEXT",
+  331: "ODOMETRY",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -165,19 +166,26 @@ function handleLanded() {
   const line = document.createElement("li");
   if (msgid === 0)  line.classList.add("hb");
   if (msgid === 4)  line.classList.add("ping");
-  if (msgid === 32) line.classList.add("pos");
+  if (msgid === 32 || msgid === 331) line.classList.add("pos");
   line.innerHTML = `<span class="t">[${seq.toString().padStart(3,"0")}]</span>` +
                    `<span class="mid">${name}</span>` +
                    `sys=${sysid}  comp=${compid}  len=${plen}`;
   el.msgs.appendChild(line);
   if (el.msgs.children.length > 100) el.msgs.firstChild.remove();
 
-  if (msgid === 32 && plen >= 28) {
-    const dv = new DataView(Module.HEAPU8.buffer, pptr, plen);
-    const t_ms = dv.getUint32(0, true);
-    const x    = dv.getFloat32(4,  true);
-    const y    = dv.getFloat32(8,  true);
-    const z    = dv.getFloat32(12, true);
+  if (msgid === 32 || msgid === 331) {
+    // MAVLink 2 senders drop trailing zero bytes; read from a zero-filled copy.
+    const full = new Uint8Array(msgid === 32 ? 28 : 233);
+    full.set(Module.HEAPU8.subarray(pptr, pptr + Math.min(plen, full.length)));
+    const dv = new DataView(full.buffer);
+    const odometry = msgid === 331;
+    if (odometry && dv.getInt8(232) === -1) return;  // quality: odometry failed
+    const t_ms = odometry ? (dv.getUint32(0, true) + dv.getUint32(4, true) * 4294967296) / 1000
+                          : dv.getUint32(0, true);
+    const at = odometry ? 8 : 4;
+    const x    = dv.getFloat32(at,     true);
+    const y    = dv.getFloat32(at + 4, true);
+    const z    = dv.getFloat32(at + 8, true);
     if (![x, y, z].every(Number.isFinite)) return;
     if (state.path.length >= 6000) state.path.splice(0, 500);
     state.path.push({ x, y, z, t_ms, perfT: now });

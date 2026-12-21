@@ -37,7 +37,13 @@ converter:
 ```bash
 make tools                                      # builds build/tum_to_mavlink
 ./build/tum_to_mavlink my_openvins_run.tum stream_openvins.bin
+./build/tum_to_mavlink --odometry my_openvins_run.tum odometry.bin   # ODOMETRY (331)
 ```
+
+`--odometry` writes ODOMETRY messages with the original microsecond
+timestamps, attitude, body-frame velocity and rates, the pose covariance from
+20-column OpenVINS `ov_eval` files, and a reset counter. Trajectory Lab scores
+attitude error and covariance consistency from these files.
 
 Choose **Open .bin** or drop the converted file onto the demo. Files up to
 32 MiB are processed in the browser. The converter preserves the input axes.
@@ -89,7 +95,7 @@ Served files are flat at repo root for GitHub Pages:
 | `index.html` / `style.css` / `main.js` / `replay.js` | UI |
 | `stream_figure8.bin` / `stream_waypoints.bin` / `stream_hover.bin` | pre-recorded MAVLink v2 streams (~50-125 KB each) |
 | `mavlink_wasm.js` / `mavlink_wasm.wasm` | parser compiled to WASM (~1.6 KB `.wasm`) |
-| `src/tum_to_mavlink.cpp` | converter: TUM trajectory → MAVLink byte stream |
+| `src/tum_to_mavlink.cpp` | converter: TUM trajectory → MAVLink byte stream (LOCAL_POSITION_NED or ODOMETRY) |
 
 ## Docker on macOS
 

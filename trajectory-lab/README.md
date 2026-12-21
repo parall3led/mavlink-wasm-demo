@@ -30,13 +30,30 @@ timestamp,x,y,z
 0.100,0.25,0,0.02
 ```
 
-Use unquoted numeric CSV, one pose per row, with a header. Additional
-columns are ignored. TUM input uses `t x y z qx qy qz qw` rows. Orientation
-is not scored. Use strictly increasing seconds on one clock, metres, the
-same physical point, and compatible axes. Transform frames before export.
-Split at time resets, estimator reinitializations and frame changes. For
-high-resolution stamps subtract a **shared** epoch before converting to
-double. Independently zeroing the two recordings erases relative delays.
+Use unquoted numeric CSV, one pose per row, with a header. Optional columns
+are `qx,qy,qz,qw` for attitude, `pxx,pxy,pxz,pyy,pyz,pzz` for the position
+covariance in m², and `reset` for an estimator reset counter. Other columns
+are ignored. TUM input uses `t x y z qx qy qz qw` rows. The 20-column
+OpenVINS `ov_eval` form, which appends the upper triangles of the orientation
+and position covariances, is also accepted. A comment line `# reset` marks an
+estimator reset before the next pose.
+
+MAVLink recordings (`.bin`, `.tlog`) may hold LOCAL_POSITION_NED or ODOMETRY
+(331) from one system and component. ODOMETRY carries the original
+microsecond time, attitude, pose covariance, reset counter and quality. It is
+preferred when both messages are present. Poses with quality −1 (failed) are
+excluded and counted, and each reset counter change starts a new segment.
+Payloads shortened by MAVLink 2 trailing-zero truncation are zero-filled.
+
+Use strictly increasing seconds on one clock, metres, the same physical
+point, and compatible axes. Transform frames before export. Split at frame
+changes. For high-resolution stamps subtract a **shared** epoch before
+converting to double. Independently zeroing the two recordings erases
+relative delays.
+
+To produce ODOMETRY from a TUM or OpenVINS file, run
+`./build/tum_to_mavlink --odometry estimate.txt estimate.bin`. Axes are copied
+unchanged; the frame IDs label them LOCAL_FRD and BODY_FRD.
 
 ## C++ and ROS 2
 
@@ -72,6 +89,22 @@ integration test uses representative message layouts, not a running ROS graph.
 | Dropped samples | Independent per-pose removal probability | A perfect path still has zero matched error after loss. Report retention too. |
 | Accumulated drift | Constant velocity bias along X in cm/s | 5 cm/s over 40 s produces 2 m final error. |
 | Yaw misalignment | Rotation around the first estimate about Z | Yaw fitting removes a rigid rotation while preserving scale error. |
+| Claimed uncertainty | The estimate reports this per-axis standard deviation as its covariance | 4 cm claimed against 12 cm of noise gives mean NEES near 27 instead of 3. |
+
+## Attitude and consistency
+
+When the estimate and reference both carry quaternions, the lab reports the
+RMS rotation angle between them after the yaw fit. The reference attitude is
+slerp-interpolated. When the estimate carries a position covariance, the lab
+reports NEES, the squared Mahalanobis distance of each 3D error, rotated into
+the fitted frame. An honest covariance averages 3 and keeps about 95% of
+errors inside its own 95% ellipsoid. The dashed line on the error trace is
+that ellipsoid's radius along the error direction. Error above the line means
+the estimator claimed more certainty than it had.
+
+VIO covariance for global position grows without bound in its unobservable
+directions, so read NEES against the alignment used. The samples are
+correlated in time, so the 95% figure is descriptive, not a hypothesis test.
 
 These are output perturbations. They do not model raw IMU noise propagation or
 run the VIO filter again. The simulator rotates first, adds drift and noise,
