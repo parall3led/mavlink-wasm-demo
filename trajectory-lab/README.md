@@ -123,7 +123,9 @@ correlated in time, so the 95% figure is descriptive, not a hypothesis test.
 
 Two numbers need no external ground truth. The
 [bench protocol](../docs/no-mocap-protocol.md) turns them into a repeatable
-D455 and OpenVINS test with a taped mark and a tape measure.
+D455 and OpenVINS test with a taped mark and a tape measure, scored by
+`tools/bench.mjs` and [rehearsed](../docs/rehearsal.md) on synthetic
+recordings through the real replay.
 
 - **End-to-start gap.** Start and end a run on the same taped mark. The
   distance between the estimate's last and first positions is accumulated

@@ -57,7 +57,27 @@ The plot interprets X as north, Y as east and Z as down, so transform other
 coordinate systems before conversion if geographic orientation matters.
 
 TUM format is what [`ov_msckf_replay`](https://github.com/parall3led/openvins-d455-macos)
-emits with `--tum`, and what every EuRoC / TUM-VI benchmark publishes.
+emits with `--tum`, and what every EuRoC / TUM-VI benchmark publishes. Its
+stdout, the binary result stream, opens in Trajectory Lab directly and keeps
+the covariance, resets and online calibration.
+
+## Bench testing a D455 without motion capture
+
+[The no-mocap protocol](docs/no-mocap-protocol.md) scores a D455 running
+OpenVINS from loops onto a taped mark, a measured line and a mark halfway round
+a long loop. Three tools go with it:
+
+- `build/synth_d455` renders synthetic D455 recordings (OVSS v1) of every
+  bench route with exact ground truth; `tools/rehearse.sh` runs them through a
+  local `ov_msckf_replay` and scores them. [The rehearsal](docs/rehearsal.md)
+  found the static-init gate that refused an upright D455, the start-up shake
+  the initializer needs, that loops hide 3% scale errors, and that online
+  calibration recovers a wrong camera-IMU calibration to 0.15°, 1 cm and
+  0.2 ms.
+- `tools/preflight.mjs` checks a recording against the estimator config
+  before a session.
+- `tools/bench.mjs` scores a session from the replay's result streams, prints
+  the session record and writes the calibration the loops converged to.
 
 ## Why this exists
 
