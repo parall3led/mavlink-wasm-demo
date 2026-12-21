@@ -32,13 +32,14 @@ STREAMS  := stream_figure8.bin stream_waypoints.bin stream_hover.bin
 GEN_BIN  := build/gen_stream
 TUM_BIN  := build/tum_to_mavlink
 ESKF_BIN := build/eskf_sim
+SYNTH_BIN := build/synth_d455
 
 .PHONY: all clean wasm streams tools test
 all: wasm streams tools
 
 wasm: $(WASM_OUT) $(ESKF_WASM)
 streams: $(STREAMS)
-tools: $(TUM_BIN) $(ESKF_BIN)
+tools: $(TUM_BIN) $(ESKF_BIN) $(SYNTH_BIN)
 
 $(WASM_OUT): src/mavlink_wasm.cpp src/mavlink_v2.hpp
 	$(EMCC) $(EMFLAGS) src/mavlink_wasm.cpp -o $(WASM_OUT)
@@ -60,6 +61,11 @@ $(TUM_BIN): src/tum_to_mavlink.cpp src/mavlink_v2.hpp
 $(ESKF_BIN): src/eskf_sim.cpp src/eskf_sim.hpp src/eskf.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ src/eskf_sim.cpp
+
+# Synthetic D455 recordings (OVSS v1) with ground truth, for rehearsing bench runs.
+$(SYNTH_BIN): src/synth_d455.cpp
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -O3 -o $@ src/synth_d455.cpp
 
 build/eskf_test: tests/eskf_test.cpp src/eskf_sim.hpp src/eskf.hpp src/eskf_observability.hpp
 	mkdir -p build
@@ -104,9 +110,9 @@ docker-preview:
 lab-offline:
 	node tools/offline.mjs
 
-lab-test: lab-offline $(TUM_BIN) build/eskf_test
+lab-test: lab-offline $(TUM_BIN) $(SYNTH_BIN) build/eskf_test
 	./build/eskf_test
 	$(CXX) $(CXXFLAGS) tests/csv_adapter.cpp -o build/csv_adapter
 	node tests/adapter.mjs
 	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs tests/eskf_wasm.mjs tests/alignment.mjs \
-	  tests/openvins.mjs
+	  tests/openvins.mjs tests/synth.mjs
