@@ -25,5 +25,10 @@
 !adapters/
 !adapters/*.hpp
 !tests/csv_adapter.cpp
+!tests/eskf_test.cpp
+!tests/fixtures/
+!tests/fixtures/*
+!examples/
+!examples/*
 !tools/
 !tools/offline.mjs

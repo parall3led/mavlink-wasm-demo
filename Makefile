@@ -22,13 +22,14 @@ WASM_OUT := mavlink_wasm.js
 STREAMS  := stream_figure8.bin stream_waypoints.bin stream_hover.bin
 GEN_BIN  := build/gen_stream
 TUM_BIN  := build/tum_to_mavlink
+ESKF_BIN := build/eskf_sim
 
 .PHONY: all clean wasm streams tools test
 all: wasm streams tools
 
 wasm: $(WASM_OUT)
 streams: $(STREAMS)
-tools: $(TUM_BIN)
+tools: $(TUM_BIN) $(ESKF_BIN)
 
 $(WASM_OUT): src/mavlink_wasm.cpp src/mavlink_v2.hpp
 	$(EMCC) $(EMFLAGS) src/mavlink_wasm.cpp -o $(WASM_OUT)
@@ -43,6 +44,27 @@ $(GEN_BIN): src/gen_stream.cpp src/mavlink_v2.hpp
 $(TUM_BIN): src/tum_to_mavlink.cpp src/mavlink_v2.hpp
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -o $@ src/tum_to_mavlink.cpp
+
+$(ESKF_BIN): src/eskf_sim.cpp src/eskf_sim.hpp src/eskf.hpp
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -o $@ src/eskf_sim.cpp
+
+build/eskf_test: tests/eskf_test.cpp src/eskf_sim.hpp src/eskf.hpp
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -o $@ tests/eskf_test.cpp
+
+# Regenerate the committed filter example. `make examples-check` compares a
+# fresh run byte for byte; libm differences across platforms can break that.
+.PHONY: examples examples-check
+examples: $(ESKF_BIN)
+	./$(ESKF_BIN) examples/eskf_truth.tum examples/eskf_steady.txt
+	./$(ESKF_BIN) --outage 17.5:22.5 examples/eskf_truth.tum examples/eskf_outage.txt
+examples-check: $(ESKF_BIN)
+	./$(ESKF_BIN) build/eskf_truth.tum build/eskf_steady.txt
+	./$(ESKF_BIN) --outage 17.5:22.5 build/eskf_truth.tum build/eskf_outage.txt
+	cmp build/eskf_truth.tum examples/eskf_truth.tum
+	cmp build/eskf_steady.txt examples/eskf_steady.txt
+	cmp build/eskf_outage.txt examples/eskf_outage.txt
 
 test: all lab-test
 	node --test tests/replay.mjs tests/evaluation.mjs
@@ -65,7 +87,8 @@ docker-preview:
 lab-offline:
 	node tools/offline.mjs
 
-lab-test: lab-offline $(TUM_BIN)
+lab-test: lab-offline $(TUM_BIN) build/eskf_test
+	./build/eskf_test
 	$(CXX) $(CXXFLAGS) tests/csv_adapter.cpp -o build/csv_adapter
 	node tests/adapter.mjs
 	node --test tests/lab.mjs tests/odometry.mjs tests/metrics.mjs

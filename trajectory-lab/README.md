@@ -139,7 +139,33 @@ test checks the median against g·σ_g·t^2.5/√20 per axis. When vision return
 the position and heading errors remain and later motion turns with the
 heading error. Load the YAML that
 [ovss-imu-cal](https://github.com/parall3led/ovss-imu-cal) writes from a
-stationary capture, or any Kalibr `imu.yaml`, with **Load YAML**.
+stationary capture, or any Kalibr `imu.yaml`, with **Load YAML**. The
+default, the ovss-imu-cal README example, is much noisier than typical MEMS
+datasheet values, so measured numbers matter.
+
+## A filter to check the checker
+
+`src/eskf.hpp` is a header-only, 15-state error-state Kalman filter in the
+form of Solà's quaternion ESKF notes: position, velocity, attitude and both
+IMU biases, propagated with a gyro and accelerometer and corrected with
+position fixes. `src/eskf_sim.hpp` drives it with a simulated IMU along the
+lab's figure eight, using the same Kalibr densities the filter assumes.
+
+`make lab-test` runs `tests/eskf_test.cpp`, a 40-run Monte Carlo consistency
+check in the style of Bar-Shalom: average position and attitude NEES stay
+near 3 and inside the 95% chi-square interval about 95% of the time, the
+innovations average 3, and a 5 s gap in the fixes lets error and covariance
+grow together. A wrong Jacobian or noise term fails it.
+
+```sh
+make tools
+./build/eskf_sim --outage 17.5:22.5 truth.tum estimate.txt   # OpenVINS 20-column output
+```
+
+**Or load the filter example** in the import dialog opens the committed run
+with a 5 s outage: the error rises during the gap, the filter's own 95% bound
+rises ahead of it, and NEES stays near 3. With position-only fixes the heading
+is weakly observable, so the attitude covariance and error grow slowly too.
 
 ## Clock suggestion
 

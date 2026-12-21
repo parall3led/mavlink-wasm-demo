@@ -73,7 +73,8 @@
   <label>Reference<input type="file" id="ref" accept=".csv,.tum,.txt,.bin,.tlog" required></label>
   <label>Estimate (optional)<input type="file" id="est" accept=".csv,.tum,.txt,.bin,.tlog"></label>
   <p>With one file, the lab makes a simulated estimate from your reference. Importing two files starts with no perturbations.</p>
-  <div id="problem" role="alert"></div><button class="primary">Load recording</button></form>
+  <div id="problem" role="alert"></div><button class="primary">Load recording</button>
+  <p class="example"><button type="button" id="example" class="plain">Or load the filter example</button> An error-state Kalman filter fusing a simulated IMU with 10 Hz position fixes, with a 5 s gap, scored against its truth.</p></form>
 </dialog>
 <script type="module" src="lab.mjs"></script>
 </body></html>
