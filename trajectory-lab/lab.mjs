@@ -101,7 +101,7 @@ function refresh() {
   el("matched").innerHTML = report.matched.toLocaleString() + " <small>/ " + report.original.toLocaleString() + "</small>";
   el("kept").textContent = percent(report.retained);
   const {rotation, consistency, segments, closure, drift} = report;
-  el("gap").innerHTML = numeric(closure.gap) + " <small>m · " + (100*closure.share).toFixed(1) + "%</small>";
+  el("gap").innerHTML = numeric(closure.gap) + " <small>m · " + (100*closure.share).toFixed(closure.share < 0.01 ? 2 : 1) + "%</small>";
   el("drift-rate").parentNode.hidden = !drift.length;
   const longest = drift.at(-1);
   el("drift-rate").innerHTML = longest ? (100*longest.share).toFixed(1) + " <small>% per " + longest.distance + " m</small>" : "";
@@ -206,8 +206,9 @@ let sweepTimer, sweepToken = 0;
 function interval() {
   clearTimeout(sweepTimer);
   const token = ++sweepToken, scored = report.samples.filter(s => !s.fitted);
-  const show = (low, high, label) => el("interval").textContent = numeric(low) + "–" + numeric(high) + " m · " + label;
-  el("interval").textContent = "";
+  const show = (low, high, label) => el("interval").textContent = el("interval").title =
+    numeric(low) + "–" + numeric(high) + " m · " + label;
+  el("interval").textContent = el("interval").title = "";
   const random = settings.noise || settings.loss || settings.outage;
   if (!random) {
     const range = report.rmse > 0 && rmseInterval(scored);
