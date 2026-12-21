@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readResults, resultsToTum, resultsTrack, streamKind, summarizeResults } from "../openvins.mjs";
+import { afterStartup, readResults, resultsToTum, resultsTrack, streamKind, summarizeResults } from "../openvins.mjs";
 import { readTum } from "../evaluation.mjs";
 
 const fixture = name => readFileSync(new URL("fixtures/" + name, import.meta.url));
@@ -84,13 +84,17 @@ test("a dropped initialized flag is a reset, written as # reset", () => {
   assert.match(track.message, /1 reset/);
 });
 
-test("IMU-only spans and a cut-short stream are reported", () => {
-  const results = readResults(stream([[1, 1], [2, 1, 0], [3, 1, 0], [4, 1], [5, 3]], { end: false }));
+test("IMU-only spans after start-up and a cut-short stream are reported", () => {
+  // Features mature after initialization at t = 1: the start-up stretch is not counted.
+  const results = readResults(stream([[1, 1, 0], [2, 1, 0], [3, 1], [5, 1], [6, 1, 0], [7, 1, 0], [7.1, 1], [7.2, 1, 1],
+    [8, 1, 0], [9, 1], [10, 3]], { end: false }));
   const summary = summarizeResults(results);
-  assert.deepEqual(summary.unaided, [[2, 3]]);
-  assert.deepEqual(summary.zupt, [[5, 5]]);
+  assert.deepEqual(summary.unaided, [[1, 2], [6, 7], [7.2, 8]]);
+  assert.deepEqual(afterStartup(summary.unaided, summary.initialized), [[6, 7], [7.2, 8]]);
+  assert.deepEqual(afterStartup(summary.unaided, summary.initialized, { join: 0.5 }), [[6, 8]]);
+  assert.deepEqual(summary.zupt, [[10, 10]]);
   assert.equal(summary.ended, false);
-  assert.match(resultsTrack(results).message, /IMU only 1\.0 s · stream cut short/);
+  assert.equal(resultsTrack(results).message, "OpenVINS results · IMU only 1.8 s · stream cut short");
 });
 
 test("wrong or damaged streams are refused with a reason", () => {
