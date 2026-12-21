@@ -8,6 +8,7 @@
 // together and that the innovations average 3.
 
 #include "../src/eskf_sim.hpp"
+#include "../src/eskf_observability.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -112,6 +113,57 @@ static double jacobian_gap(double dt, bool corrupt = false) {
     return worst;
 }
 
+// Observability of position fixes over 4 s along a motion.
+template <class Motion> static Eigen15 observe(Motion motion, Cov* G = nullptr) {
+    const double dt = 0.005;
+    std::vector<Step> steps;
+    for (int k = 0; k < 800; k++) steps.push_back(motion(k * dt));
+    const Cov g = gramian(steps, dt, 20);
+    if (G) *G = g;
+    return symmetric_eigen(g);
+}
+static Step at_rest(double) {
+    Step s;
+    s.gyro = {0, 0, 0};
+    s.accel = {0, 0, Filter::gravity};
+    return s;
+}
+static Step straight(double t) {
+    Step s = at_rest(t);
+    s.x.p = {t, 0, 0};
+    s.x.v = {1, 0, 0};
+    return s;
+}
+static Step level_turn(double t) {
+    const double w = 0.5, r = 2, a = w * t;
+    Step s;
+    s.x.p = {r * std::cos(a), r * std::sin(a), 0};
+    s.x.v = {-r * w * std::sin(a), r * w * std::cos(a), 0};
+    s.x.q = exp({0, 0, a + 1.5707963267948966});
+    s.gyro = {0, 0, w};
+    s.accel = unrotate(s.x.q, {-r * w * w * std::cos(a), -r * w * w * std::sin(a), Filter::gravity});
+    return s;
+}
+static Step figure_eight(double t) {
+    const Truth tr = truth_at(t);
+    Step s;
+    s.x = {tr.p, tr.v, tr.q, {0, 0, 0}, {0, 0, 0}};
+    s.gyro = tr.w;
+    s.accel = unrotate(tr.q, add(tr.a, {0, 0, Filter::gravity}));
+    return s;
+}
+// |G v| relative to |G| |v|.
+static double leak(const Cov& G, const std::array<double, 15>& v) {
+    double gv = 0, vv = 0, gg = 0;
+    for (size_t i = 0; i < 15; i++) {
+        double row = 0;
+        for (size_t j = 0; j < 15; j++) { row += G[i][j] * v[j]; gg += G[i][j] * G[i][j]; }
+        gv += row * row;
+        vv += v[i] * v[i];
+    }
+    return std::sqrt(gv / (gg * vv));
+}
+
 int main() {
     // Geometry checks.
     const Quat q = exp({0.3, -0.2, 0.5});
@@ -132,6 +184,29 @@ int main() {
     const double wrong = jacobian_gap(0.01, true) / jacobian_gap(0.005, true);
     std::printf("  with one flipped sign the gap ratio is %.2f\n", wrong);
     expect(wrong > 1.8 && wrong < 2.2, "the check catches a sign error (gap ~ dt)");
+
+    // Observability: which error directions position fixes can pin down.
+    Cov rest;
+    const Eigen15 r0 = observe(at_rest, &rest), r1 = observe(straight), r2 = observe(level_turn), r3 = observe(figure_eight);
+    std::printf("  observable directions of 15: at rest %d, straight %d, level turn %d, figure eight %d "
+                "(weakest %.1e of strongest)\n", rank(r0), rank(r1), rank(r2), rank(r3), r3.values[14] / r3.values[0]);
+    expect(rank(r0) == 11 && rank(r1) == 11, "at rest or at constant velocity, 4 directions are unobservable");
+    // The predicted null space: heading, the gyro's z bias, and tilt traded
+    // against accelerometer bias so the specific force is unchanged
+    // (dba = -a x dtheta with a = g z).
+    const double gravity = Filter::gravity;
+    std::array<double, 15> yaw{}, bias_z{}, tilt_x{}, tilt_y{};
+    yaw[8] = 1;
+    bias_z[11] = 1;
+    tilt_x[6] = 1; tilt_x[13] = -gravity;
+    tilt_y[7] = 1; tilt_y[12] = gravity;
+    double worst = 0;
+    for (const auto& v : {yaw, bias_z, tilt_x, tilt_y}) worst = std::max(worst, leak(rest, v));
+    expect(worst < 1e-14, "the four unobservable directions are heading, gyro bias z and two tilt-bias pairs");
+    Cov turn;
+    observe(level_turn, &turn);
+    expect(rank(r2) == 12 && leak(turn, yaw) > 1e-6, "horizontal acceleration in a turn makes heading observable");
+    expect(rank(r3) == 15, "the figure eight observes all 15 directions");
 
     std::printf("40 runs, 40 s, fixes at 10 Hz:\n");
     const SimOptions steady;
