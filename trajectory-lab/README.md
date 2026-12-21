@@ -134,8 +134,20 @@ dθ' = n_g + b_g    dv' = dθ × f + n_a + b_a    dp' = dv
 ```
 
 `f` is the specific force from the reference motion plus gravity. Tilt
-couples gravity into horizontal error, so error grows roughly as t^2.5: a
-test checks the median against g·σ_g·t^2.5/√20 per axis. When vision returns,
+couples gravity into horizontal error, so error grows roughly as t^2.5.
+
+Under the model's own assumptions (small angles, specific force g along Z),
+the error has a closed form, proved in
+[proofs/inertial_drift.py](../proofs/inertial_drift.py). Per horizontal axis
+the variance is g²σ_g²t⁵/20 + g²σ_bg²t⁷/252 + σ_a²t³/3 + σ_ba²t⁵/20, and
+along Z σ_a²t³/3 + σ_ba²t⁵/20. The 3D error radius that holds 95% of
+outcomes follows from a Rayleigh horizontal part and a Gaussian vertical
+part. The lab draws that radius during an outage as a dashed purple line,
+and under the IMU name shows how long IMU-only navigation keeps 95% of error
+within 10 cm and 1 m. With the default noise that is 1.5 s and 4.1 s. Over
+1,500 simulated outages at rest, the simulated spread matches the law to
+0.3% horizontally and 2% vertically, and 94.6% of outcomes fall inside the
+95% radius. When vision returns,
 the position and heading errors remain and later motion turns with the
 heading error. Load the YAML that
 [ovss-imu-cal](https://github.com/parall3led/ovss-imu-cal) writes from a

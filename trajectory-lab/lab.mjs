@@ -1,4 +1,5 @@
-import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTicks, defaultImu, parseImu, runFilter, filterEfficiency } from "./model.mjs";
+import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTicks, defaultImu, parseImu, runFilter, filterEfficiency,
+  outageRadius, outageHold } from "./model.mjs";
 import { rmseInterval, suggestOffset } from "./metrics.mjs";
 import { decodeTrack } from "../evaluation.mjs";
 
@@ -81,6 +82,11 @@ function refresh() {
   el("alignment").value = settings.alignment;
   el("window").value = String(settings.fitWindow || 0);
   el("imu-label").textContent = imu.label;
+  if (el("imu-hold").dataset.for !== imu.label + imu.gyroscope_noise_density) {
+    el("imu-hold").dataset.for = imu.label + imu.gyroscope_noise_density;
+    const hold = metres => outageHold(imu, metres).toFixed(1) + " s";
+    el("imu-hold").textContent = "95% within 10 cm for " + hold(0.1) + " · 1 m for " + hold(1);
+  }
   el("suggestion").hidden = true;
   el("note").textContent = controls.find(row => row[0] === active)?.at(-1) ||
     "Start from the original positions. Select any experiment name to apply a preset.";
@@ -121,6 +127,8 @@ function refresh() {
   el("segments").textContent = segments.length;
   el("quality").hidden = false;
   if (settings.alignment !== "none") el("note").textContent += " Before fitting, RMSE was " + numeric(report.raw) + " m.";
+  if (report.outage) el("note").textContent += " The closed-form law puts 95% of outcomes within " +
+    numeric(outageRadius(imu, report.outage[1] - report.outage[0])) + " m when vision returns.";
   if (report.fitWindow) el("note").textContent += " Fitted on the first " + report.fitWindow + " s of each segment, " +
     report.scored.toLocaleString() + " held-out poses scored. A whole-run fit would report " + numeric(report.wholeRun) + " m.";
   interval();
@@ -253,7 +261,8 @@ function traceLayer(samples) {
   const plot=layer(el("trace")), {ctx,w,h}=plot;
   const bounded=samples.filter(s=>s.bound!==undefined);
   const widest=bounded.reduce((m,s)=>Math.max(m,s.bound),0);
-  const top=Math.max(report.max,Math.min(widest,4*report.max),0.01), t0=samples[0].time, duration=samples.at(-1).time-t0;
+  const law=report.outage?outageRadius(imu,report.outage[1]-report.outage[0]):0;
+  const top=Math.max(report.max,Math.min(widest,4*report.max),law,0.01), t0=samples[0].time, duration=samples.at(-1).time-t0;
   const X=t=>56+(w-66)*(t-t0)/duration, Y=v=>h-17-(h-32)*Math.min(v,top*1.04)/top;
   for(const value of [0,top/2,top]) {
     line(ctx,56,Y(value),w-10,Y(value),"#dce6e5");
@@ -298,6 +307,14 @@ function traceLayer(samples) {
     ctx.globalAlpha=.85; trace("bound","#ffffff",3.2,[]); ctx.globalAlpha=1;
     trace("bound","#152c36",1.6,[6,4]);
   }
+  if(report.outage) {
+    // The closed-form 95% radius from the moment vision drops.
+    const [a,b]=report.outage;
+    ctx.beginPath();
+    for(let i=0;i<=60;i++){const t=a+(b-a)*i/60, y=Y(outageRadius(imu,t-a)); i?ctx.lineTo(X(t),y):ctx.moveTo(X(t),y);}
+    ctx.setLineDash([5,3]); ctx.lineWidth=1.6; ctx.strokeStyle="#7b5aa6"; ctx.stroke(); ctx.setLineDash([]);
+  }
+  el("keys").querySelector(".k-law").hidden=!report.outage;
   const crb=samples.some(s=>s.crb!==undefined);
   if(crb) trace("crb","#2f9e5b",1.8,[2,3]);
   el("keys").querySelector(".k-bound").hidden=!bounded.length;

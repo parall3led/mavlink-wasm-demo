@@ -3,4 +3,6 @@ build/
 node_modules/
 # Built artifacts — committed to make GitHub Pages serve without a build step.
 # If you want to reproduce locally, `make` regenerates them.
+
+# Python bytecode from proofs/
 __pycache__/

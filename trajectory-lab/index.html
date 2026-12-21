@@ -28,7 +28,7 @@
       </label>
       <div id="note"></div>
       <div id="suggestion" class="suggestion" hidden><span id="suggestion-text"></span><button id="apply-offset" class="plain">Apply</button></div>
-      <div class="imu"><span>IMU noise for outages: <b id="imu-label"></b></span><button id="imu-load" class="plain" title="Load Kalibr imu.yaml or ovss-imu-cal output">Load YAML</button><input type="file" id="imu-file" accept=".yaml,.yml,.txt" hidden></div>
+      <div class="imu"><span>IMU noise for outages: <b id="imu-label"></b><span class="hold" id="imu-hold" title="From the closed-form inertial drift law (proofs/inertial_drift.py): how long IMU-only navigation from a perfect state keeps 95% of 3D error within the tolerance."></span></span><button id="imu-load" class="plain" title="Load Kalibr imu.yaml or ovss-imu-cal output">Load YAML</button><input type="file" id="imu-file" accept=".yaml,.yml,.txt" hidden></div>
     </aside>
     <section class="results">
       <div id="stats">
@@ -47,7 +47,7 @@
         <div class="row plothead"><h2>Trajectory</h2><div class="legend"><span>Reference</span><span>Estimate</span></div>
         <select id="plane" aria-label="Projection"><option>XY</option><option>XZ</option><option>YZ</option></select></div>
         <div class="chart"><canvas id="path" aria-label="Projected reference and estimated trajectories"></canvas></div>
-        <div class="row errorhead"><h3>Position error <small> / m</small></h3><span class="keys" id="keys"><i class="k-bound">95% bound</i><i class="k-crb">Cramér–Rao RMS</i></span><span id="at"></span></div>
+        <div class="row errorhead"><h3>Position error <small> / m</small></h3><span class="keys" id="keys"><i class="k-bound">95% bound</i><i class="k-crb">Cramér–Rao RMS</i><i class="k-law">IMU law 95%</i></span><span id="at"></span></div>
         <canvas id="trace" aria-label="Absolute position error by elapsed time"></canvas>
         <div id="transport"><button id="play" aria-label="Play" title="Play or pause">▶</button>
           <input id="seek" aria-label="Replay time" type="range" min="0" max="1" step="any" value="0.71">

@@ -110,6 +110,8 @@ try {
   assert.ok(parseFloat(await page.textContent("#rmse")) < 0.02);
   await preset("Vision outage");
   assert.ok(parseFloat(await page.textContent("#rmse")) > 0.1);
+  assert.match(await page.textContent("#imu-hold"), /^95% within 10 cm for 1\.5 s · 1 m for 4\.1 s$/);
+  assert.match(await page.textContent("#note"), /closed-form law puts 95% of outcomes within 1\.62\d m/);
   await page.setInputFiles("#imu-file", {name: "imu.yaml", mimeType: "text/yaml", buffer: Buffer.from(
     "accelerometer_noise_density: 2e-3\naccelerometer_random_walk: 3e-5\ngyroscope_noise_density: 2e-4\ngyroscope_random_walk: 2e-6\n")});
   await page.getByText("imu.yaml").waitFor();
