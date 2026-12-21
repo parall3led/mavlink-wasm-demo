@@ -1,8 +1,9 @@
 // Positions in metres, timestamps in seconds. No scale fitting or time search.
 //
 // A pose is [t, x, y, z], optionally followed by an attitude [qx, qy, qz, qw]
-// (TUM order, body to world) and a position covariance [xx, xy, xz, yy, yz, zz]
-// in square metres. Either extra may be undefined for a pose.
+// (TUM order, body to world), a position covariance [xx, xy, xz, yy, yz, zz]
+// in square metres and a lower bound on RMS position error in metres, such as
+// the posterior Cramér-Rao bound of a simulation. Any extra may be undefined.
 
 const CHI2_3DOF_95 = 7.814727903251178;
 
@@ -210,7 +211,7 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
     const reference = exact ? exact.slice(1, 4) : [1, 2, 3].map(k => a[k] + fraction * (b[k] - a[k]));
     const attitude = exact ? exact[4] : a[4] && b[4] ? slerp(a[4], b[4], fraction) : undefined;
     pairs.push({ time: t, point: p.slice(1, 4), reference, segment,
-      attitude: p[4], referenceAttitude: attitude, covariance: p[5] });
+      attitude: p[4], referenceAttitude: attitude, covariance: p[5], bound: p[6] });
   }
   if (pairs.length < 2) throw new Error("Insufficient overlap. Check clock offset and reference gaps.");
 
@@ -235,6 +236,7 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
       const sample = { time: pair.time, aligned, reference: pair.reference, error };
       if (breaks.length) sample.segment = index;
       if (pair.time <= cutoff && holdOut) sample.fitted = true;
+      if (Number.isFinite(pair.bound) && pair.bound > 0) sample.crb = pair.bound;
       if (pair.attitude && pair.referenceAttitude)
         sample.rotation = angleBetween(multiply(turn, pair.attitude), pair.referenceAttitude);
       if (pair.covariance) {
@@ -266,6 +268,16 @@ export function evaluate(estimate, truth, { offset = 0, maxGap = 0.1, alignment 
     matched: rotations.length,
     rmse: Math.sqrt(rotations.reduce((sum, v) => sum + v * v, 0) / rotations.length),
     max: Math.max(...rotations),
+  };
+  // Efficiency: the mean of squared error over the bound's mean square error
+  // at the same time. Its expectation is 1 for an estimator that attains the
+  // bound and more for any other. Only meaningful without a fit, which would
+  // remove error the bound counts.
+  const bounded = scored.filter(s => s.crb !== undefined);
+  if (bounded.length && alignment === "none") report.bound = {
+    matched: bounded.length,
+    rms: Math.sqrt(bounded.reduce((sum, s) => sum + s.crb ** 2, 0) / bounded.length),
+    efficiency: bounded.reduce((sum, s) => sum + (s.error / s.crb) ** 2, 0) / bounded.length,
   };
   const scores = scored.filter(s => s.nees !== undefined).map(s => s.nees);
   if (scores.length) report.consistency = {

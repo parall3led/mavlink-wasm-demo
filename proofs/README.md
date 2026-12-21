@@ -25,6 +25,9 @@ Two numerical checks complement them in `tests/eskf_test.cpp`:
   gap shrink by only 2×.
 - **Consistency.** Monte Carlo NEES and NIS average 3 and stay inside the
   95% chi-square interval.
+- **Efficiency.** Monte Carlo mean squared error equals the posterior
+  Cramér–Rao bound to within 1% (0.999× position, 0.993× attitude), and a
+  filter given a quarter of the true IMU noise sits at 1.93×.
 
 What a proof here does not cover: the inertial drift law assumes small angles,
 specific force g along Z and a perfect state when vision drops. The tests

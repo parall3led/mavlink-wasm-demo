@@ -29,3 +29,14 @@ test("a filter assuming too little IMU noise is overconfident", () => {
   assert.ok(nees(honest) < 6, `honest ${nees(honest)}`);
   assert.ok(nees(greedy) > 2 * nees(honest), `greedy ${nees(greedy)}`);
 });
+
+test("over many seeds the WebAssembly filter attains the Cramér–Rao bound", async () => {
+  const { filterEfficiency } = await import("../trajectory-lab/model.mjs");
+  const runs = tuning => Array.from({ length: 16 }, (_, k) => runFilter(module, { outage: 5, seed: 1 + k, tuning }));
+  const honest = filterEfficiency(runs(1)), greedy = filterEfficiency(runs(0.25));
+  assert.ok(honest > 0.85 && honest < 1.2, `honest ${honest}`);
+  assert.ok(greedy > 1.4, `greedy ${greedy}`);
+  const one = evaluate(runs(1)[0].estimate, runs(1)[0].truth);
+  assert.ok(one.bound.efficiency > 0.7 && one.bound.efficiency < 2, `single run ${one.bound.efficiency}`);
+  assert.equal(evaluate(runs(1)[0].estimate, runs(1)[0].truth, { alignment: "yaw" }).bound, undefined);
+});

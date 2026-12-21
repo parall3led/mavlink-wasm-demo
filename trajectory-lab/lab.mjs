@@ -1,4 +1,4 @@
-import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTicks, defaultImu, parseImu, runFilter } from "./model.mjs";
+import { demo, neutral, presets, readTrack, run, sweep, simulate, locate, gridTicks, defaultImu, parseImu, runFilter, filterEfficiency } from "./model.mjs";
 import { rmseInterval, suggestOffset } from "./metrics.mjs";
 import { decodeTrack } from "../evaluation.mjs";
 
@@ -12,7 +12,7 @@ const controls = [
   ["outage", "Vision outage", 0, 10, 0.5, "s", "Vision drops for this long in the middle of the run and only the IMU propagates. Error grows from the loaded noise densities, starting from a perfect state. Position and heading errors remain after vision returns."],
   ["claimed", "Claimed uncertainty", 0, 50, 1, "cm", "The estimate reports this standard deviation per axis as its covariance. Mean NEES near 3 means the claim matches the actual error. Far above 3 means the filter is overconfident, below 3 that it is too cautious."],
 ];
-let reference = demo(), source = reference, resets = [], origin = "", imu = defaultImu;
+let reference = demo(), source = reference, resets = [], origin = "", imu = defaultImu, filterRuns = null;
 let names = ["Figure eight"], settings = {...neutral, ...presets.drift};
 let report, cursor = 0, active = "drift", playing = false, last = 0, frame, queued;
 const blue = "#087b86", orange = "#df512e";
@@ -56,7 +56,7 @@ el("apply-offset").onclick = () => {
 el("reset").onclick = () => { settings = {...neutral}; active = ""; refresh(); };
 el("restore").onclick = () => {
   source = reference = demo();
-  resets = []; origin = "";
+  resets = []; origin = ""; filterRuns = null;
   names = ["Figure eight"];
   settings = {...neutral, ...presets.drift};
   active = "drift";
@@ -114,6 +114,10 @@ function refresh() {
     el("inside").textContent = percent(consistency.inside);
   }
   el("segments").parentNode.hidden = segments.length < 2;
+  el("efficiency").parentNode.hidden = !report.bound;
+  if (report.bound) el("efficiency").innerHTML = report.bound.efficiency.toFixed(2) + " <small>× bound</small>";
+  el("efficiency-runs").textContent = report.bound && filterRuns ?
+    filterRuns.count + " seeds: " + filterRuns.efficiency.toFixed(2) + "×" : "";
   el("segments").textContent = segments.length;
   el("quality").hidden = false;
   if (settings.alignment !== "none") el("note").textContent += " Before fitting, RMSE was " + numeric(report.raw) + " m.";
@@ -294,6 +298,10 @@ function traceLayer(samples) {
     ctx.globalAlpha=.85; trace("bound","#ffffff",3.2,[]); ctx.globalAlpha=1;
     trace("bound","#152c36",1.6,[6,4]);
   }
+  const crb=samples.some(s=>s.crb!==undefined);
+  if(crb) trace("crb","#2f9e5b",1.8,[2,3]);
+  el("keys").querySelector(".k-bound").hidden=!bounded.length;
+  el("keys").querySelector(".k-crb").hidden=!crb;
   el("trace").onclick=e=>{
     pause(); el("seek").value=(e.offsetX-56)/(w-66); seek();
   };
@@ -318,6 +326,7 @@ function seek() {
   markTrack(sample); markTrace(sample);
   el("at").textContent=numeric(sample.error)+" m"+
     (sample.bound===undefined?"":"  ·  95% bound "+numeric(sample.bound)+" m")+
+    (sample.crb===undefined?"":"  ·  Cramér–Rao "+numeric(sample.crb)+" m")+
     (sample.rotation===undefined?"":"  ·  "+sample.rotation.toFixed(2)+"°");
   el("time").textContent=formatTime(cursor)+" / "+formatTime(length);
 }
@@ -385,7 +394,13 @@ el("run-filter").onclick=async()=>{
     if(!(options.fixRate>=0.5&&options.fixRate<=200&&options.fixSigma>0&&options.outage>=0&&options.outage<=30&&
          options.tuning>0&&Number.isInteger(options.seed)&&options.seed>=0))
       throw Error("Use 0.5 to 200 Hz fixes, a positive noise, an outage up to 30 s and a whole seed.");
-    const result=runFilter(await wasm("eskf","createEskfModule","filter"),options);
+    const module=await wasm("eskf","createEskfModule","filter");
+    el("run-filter").textContent="Running 16 seeds…"; el("run-filter").disabled=true;
+    await new Promise(requestAnimationFrame);
+    // One run is one draw; 16 seeds estimate the filter's expected efficiency.
+    const runs=Array.from({length:16},(_,k)=>runFilter(module,{...options,seed:options.seed+k}));
+    const result=runs[0];
+    filterRuns={count:runs.length,efficiency:filterEfficiency(runs)};
     reference=result.truth; source=result.estimate; resets=[];
     origin="error-state Kalman filter · "+options.fixRate+" Hz fixes"+(options.outage?" · "+options.outage+" s outage":"")+
       (options.tuning!==1?" · assumes "+options.tuning+"× IMU noise":"");
@@ -393,6 +408,7 @@ el("run-filter").onclick=async()=>{
     settings={...neutral};active="";
     el("importer").close();refresh();
   } catch(e) { el("problem").textContent=e.message; }
+  finally { el("run-filter").textContent="Run filter"; el("run-filter").disabled=false; }
 };
 el("files").onsubmit=async event=>{
   event.preventDefault();
@@ -401,7 +417,7 @@ el("files").onsubmit=async event=>{
     const [a,b]=await Promise.all([read(first),second?read(second):null]);
     const estimate=b||a;
     run(a.points,estimate.points,neutral,estimate.resets);
-    reference=a.points; source=estimate.points; resets=estimate.resets; origin=estimate.origin;
+    reference=a.points; source=estimate.points; resets=estimate.resets; origin=estimate.origin; filterRuns=null;
     names=second?[first.name,second.name]:[first.name];
     settings={...neutral};active="";
     el("importer").close();refresh();

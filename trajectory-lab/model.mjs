@@ -165,7 +165,9 @@ function outageErrors(source, seconds, imu, seed) {
 // Run the error-state Kalman filter (src/eskf.hpp, compiled to WebAssembly)
 // on a simulated IMU along the figure eight. The IMU uses `imu`; the filter
 // assumes those densities times `tuning`. Fixes stop for `outage` seconds in
-// the middle. Returns truth and estimate in the lab's pose format.
+// the middle. Returns truth and estimate in the lab's pose format; each
+// estimate pose also carries the RMS position error allowed by the posterior
+// Cramér-Rao bound.
 export function runFilter(module, { seed = 1, duration = 40, fixRate = 10, fixSigma = 0.03, outage = 0,
                                     imu = defaultImu, tuning = 1, rate = 20 } = {}) {
   const start = outage > 0 ? (duration - outage) / 2 : 0, end = outage > 0 ? start + outage : 0;
@@ -176,15 +178,29 @@ export function runFilter(module, { seed = 1, duration = 40, fixRate = 10, fixSi
   const rows = module.HEAP32[count >> 2];
   module._free(count);
   if (!pointer) throw Error("The filter ran out of memory.");
-  const data = module.HEAPF64.slice(pointer >> 3, (pointer >> 3) + rows * 27);
+  const data = module.HEAPF64.slice(pointer >> 3, (pointer >> 3) + rows * 28);
   module._eskf_free(pointer);
   const truth = [], estimate = [];
   for (let r = 0; r < rows; r++) {
-    const row = data.subarray(r * 27, r * 27 + 27);
+    const row = data.subarray(r * 28, r * 28 + 28);
     truth.push([row[0], row[1], row[2], row[3], Array.from(row.subarray(4, 8))]);
-    estimate.push([row[0], row[8], row[9], row[10], Array.from(row.subarray(11, 15)), Array.from(row.subarray(21, 27))]);
+    estimate.push([row[0], row[8], row[9], row[10], Array.from(row.subarray(11, 15)), Array.from(row.subarray(21, 27)), row[27]]);
   }
   return { truth, estimate, outage: outage > 0 ? [start, end] : null };
+}
+
+// Mean of squared position error over the Cramér-Rao bound across the poses
+// of several filter runs: an estimate of the expected efficiency, which is 1
+// for an estimator that attains the bound.
+export function filterEfficiency(runs) {
+  let sum = 0, count = 0;
+  for (const { truth, estimate } of runs)
+    estimate.forEach((p, i) => {
+      const t = truth[i];
+      sum += ((p[1] - t[1]) ** 2 + (p[2] - t[2]) ** 2 + (p[3] - t[3]) ** 2) / p[6] ** 2;
+      count++;
+    });
+  return sum / count;
 }
 
 function random(seed) {
@@ -208,7 +224,7 @@ export function simulate(source, options) {
   const [start, x0, y0] = source[0];
   const inertial = outageErrors(source, options.outage || 0, options.imu || defaultImu, seed);
   const points = [];
-  for (const [index, [time, x, y, z, attitude, covariance]] of source.entries()) {
+  for (const [index, [time, x, y, z, attitude, covariance, floor]] of source.entries()) {
     // Draw noise even for discarded samples so changing loss preserves shared observations.
     const sigma = noise / 100;
     // Drift along the source-frame X axis first, then yaw-rotate the full
@@ -245,8 +261,11 @@ export function simulate(source, options) {
       }
     }
     const reportedCovariance = reported || covariance;
-    if (pose || reportedCovariance) point.push(pose);
-    if (reportedCovariance) point.push(reportedCovariance);
+    // A lower bound belongs to the estimation problem, not the estimate, so it
+    // carries over unchanged: any perturbation can only add error above it.
+    if (pose || reportedCovariance || floor !== undefined) point.push(pose);
+    if (reportedCovariance || floor !== undefined) point.push(reportedCovariance);
+    if (floor !== undefined) point.push(floor);
     if (drop() >= loss / 100) points.push(point);
   }
   return points;

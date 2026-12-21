@@ -6,6 +6,16 @@
 // white noise and random-walk biases at the filter's own Kalibr densities, so
 // a consistent filter should average NEES 3. Position fixes arrive at a fixed
 // rate with independent Gaussian noise, except inside an optional outage.
+//
+// Alongside the filter it propagates the posterior Cramér-Rao bound (PCRB):
+// the same error-state recursion, but linearized at the true state with
+// noise-free inputs and the true noise densities. No unbiased estimator of
+// this linearized problem can have a smaller error covariance, so the
+// filter's mean squared error divided by the bound's trace measures its
+// efficiency (Tichavský, Muravchik and Nehorai, IEEE TSP 46(5), 1998).
+// Jacobians at the truth do not depend on the random biases here, because
+// the true rate and specific force are what remain after removing them, so
+// the bound is the same for every seed.
 
 #pragma once
 
@@ -65,6 +75,7 @@ struct Row {
     Truth truth;
     State estimate;
     Cov covariance;
+    Cov bound;   // posterior Cramér-Rao bound on the error covariance
     bool fixed;  // a fix was fused at this step
 };
 
@@ -89,6 +100,8 @@ inline double simulate(unsigned seed, const SimOptions& o, const std::function<v
     const Noise assumed{o.noise.accel * o.tuning, o.noise.accel_walk * o.tuning,
                         o.noise.gyro * o.tuning, o.noise.gyro_walk * o.tuning};
     Filter filter(x, sigma0, assumed);
+    Cov bound{};
+    for (size_t i = 0; i < 15; i++) bound[i][i] = sigma0[i] * sigma0[i];
 
     const double dt = 1 / o.imu_rate;
     const int steps = static_cast<int>(std::round(o.duration * o.imu_rate));
@@ -103,11 +116,17 @@ inline double simulate(unsigned seed, const SimOptions& o, const std::function<v
             nis += filter.update_position(add(tr.p, vec(o.fix_sigma)), o.fix_sigma);
             fixes++;
             fixed = true;
+            Mat3 unused;
+            Filter::joseph(bound, Filter::gain(bound, o.fix_sigma, unused), o.fix_sigma);
         }
-        if (i % o.output_every == 0) row({t, tr, filter.state(), filter.covariance(), fixed});
+        if (i % o.output_every == 0) row({t, tr, filter.state(), filter.covariance(), bound, fixed});
         if (i == steps) break;
         // IMU sample at t, held over [t, t + dt).
         const Vec3 force = unrotate(tr.q, add(tr.a, {0, 0, Filter::gravity}));
+        State truth{tr.p, tr.v, tr.q, bg, ba};
+        const Cov F = Filter::transition(truth, add(tr.w, bg), add(force, ba), dt);
+        bound = Filter::multiply_transpose(Filter::multiply(F, bound), F);
+        Filter::add_process_noise(bound, o.noise, dt);
         const Vec3 gyro = add(add(tr.w, bg), vec(o.noise.gyro / std::sqrt(dt)));
         const Vec3 accel = add(add(force, ba), vec(o.noise.accel / std::sqrt(dt)));
         filter.propagate(gyro, accel, dt);

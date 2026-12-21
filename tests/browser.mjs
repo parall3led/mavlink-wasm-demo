@@ -138,6 +138,8 @@ try {
   await page.locator("#meta", {hasText: "error-state Kalman filter"}).waitFor();
   const nees = parseFloat(await page.textContent("#nees"));
   assert.ok(nees > 2 && nees < 6, `filter NEES ${nees}`);
+  const seeds = parseFloat((await page.textContent("#efficiency-runs")).split(":")[1]);
+  assert.ok(seeds > 0.8 && seeds < 1.25, `16-seed Cramér–Rao efficiency ${seeds}`);
   await page.click("#load");
   await page.fill("#f-tuning", "0.25");
   await page.click("#run-filter");

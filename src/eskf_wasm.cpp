@@ -1,14 +1,16 @@
 // eskf_wasm.cpp — Emscripten binding for the error-state Kalman filter
 //                 simulation, so Trajectory Lab can run it in the browser.
 //
-// eskf_run returns a malloc'd array of rows, 27 doubles each:
+// eskf_run returns a malloc'd array of rows, 28 doubles each:
 //   t, truth x y z qx qy qz qw, estimate x y z qx qy qz qw,
-//   orientation covariance 11 12 13 22 23 33, position covariance 11 12 13 22 23 33
+//   orientation covariance 11 12 13 22 23 33, position covariance 11 12 13 22 23 33,
+//   RMS position error allowed by the posterior Cramér-Rao bound (m)
 // The caller frees it with eskf_free. Same rows as the eskf_sim CLI.
 
 #include "eskf_sim.hpp"
 
 #include <emscripten/emscripten.h>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
 
@@ -35,8 +37,9 @@ EMSCRIPTEN_KEEPALIVE double* eskf_run(unsigned seed, double duration, double fix
         for (size_t block : {6u, 0u})
             for (size_t i = 0; i < 3; i++)
                 for (size_t j = i; j < 3; j++) out.push_back(r.covariance[block + i][block + j]);
+        out.push_back(std::sqrt(r.bound[0][0] + r.bound[1][1] + r.bound[2][2]));
     });
-    *rows = static_cast<int>(out.size() / 27);
+    *rows = static_cast<int>(out.size() / 28);
     double* buffer = static_cast<double*>(std::malloc(out.size() * sizeof(double)));
     if (buffer) std::copy(out.begin(), out.end(), buffer);
     return buffer;
