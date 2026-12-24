@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MAVLink v2 parser · WASM demo</title>
-  <meta name="description" content="A C++17 MAVLink v2 parser compiled to WebAssembly. Byte-for-byte the same code that runs on STM32U585 firmware and decodes real OpenVINS trajectories — now streaming in your browser.">
+  <meta name="description" content="A C++17 MAVLink v2 parser compiled to WebAssembly, decoding flight streams and OpenVINS trajectories in your browser.">
   <meta property="og:title" content="MAVLink v2 parser · live in your browser">
   <meta property="og:description" content="Same C++ header. Same bytes. Firmware → tests → VIO replay → browser.">
   <link rel="icon" href="data:,">
@@ -18,10 +18,9 @@
       <a class="src" href="https://github.com/parall3led/mavlink-wasm-demo" target="_blank" rel="noopener">source ↗</a>
     </div>
     <p class="lede">
-      One C++17 header, four targets. Right now you're reading a stream
-      through the same parser that runs on the STM32 firmware and
-      decodes <a href="https://github.com/parall3led/openvins-d455-macos" target="_blank" rel="noopener">OpenVINS</a>
-      TUM trajectories. 1.5&nbsp;KB of WASM.
+      One C++17 header builds this page's parser and the tools that convert
+      <a href="https://github.com/parall3led/openvins-d455-macos" target="_blank" rel="noopener">OpenVINS</a>
+      trajectories. 1.5&nbsp;KB of WASM.
     </p>
     <div class="pipe" aria-label="Build pipeline">
       <span class="pipe-node">mavlink_v2.hpp</span>
@@ -155,7 +154,7 @@
     <ul>
       <li>
         <a href="https://github.com/parall3led/mavlink-arduino-unoq" target="_blank" rel="noopener">mavlink-arduino-unoq</a>
-        <span class="xref-dim">— the firmware this parser also runs on (STM32U585, Zephyr).</span>
+        <span class="xref-dim">— where this parser started: a host program and STM32U585 firmware that speak the same protocol.</span>
       </li>
       <li>
         <a href="https://github.com/parall3led/openvins-d455-macos" target="_blank" rel="noopener">openvins-d455-macos</a>
