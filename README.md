@@ -6,11 +6,11 @@
 [![demo screenshot — figure-8 trail with live altitude plot, hex byte ticker, and parsed-message log](docs/screenshot.png)](https://parall3led.github.io/mavlink-wasm-demo/)
 
 A C++17 MAVLink v2 parser, compiled to **WebAssembly**, decoding a live byte
-stream in your browser — the same `mavlink_v2.hpp` that runs on an
-[STM32U585 firmware](https://github.com/parall3led/mavlink-arduino-unoq) and
-through the [unit test suite](https://github.com/parall3led/mavlink-arduino-unoq/blob/main/tests/test_mavlink_v2.cpp).
-One header, four targets: the STM32 firmware, its native tests, the host tools
-(`gen_stream`, `tum_to_mavlink`) and WASM.
+stream in your browser. One header, `src/mavlink_v2.hpp`, builds the WASM parser
+and the native tools (`gen_stream`, `tum_to_mavlink`). It began as the header in
+[mavlink-arduino-unoq](https://github.com/parall3led/mavlink-arduino-unoq), which has the
+[protocol unit tests](https://github.com/parall3led/mavlink-arduino-unoq/blob/main/tests/test_mavlink_v2.cpp),
+and adds ODOMETRY. That project's STM32U585 sketch speaks the same protocol with its own code.
 
 ## 🚀 [Live demo →](https://parall3led.github.io/mavlink-wasm-demo/)
 
@@ -87,25 +87,20 @@ A live link that shows the exact same parser running in a browser, correctly
 decoding a stream, with the code one click away, is a receipt.
 
 It also makes a real engineering point: because the encode/decode logic is a
-header-only library with no OS dependencies, the same source file is the
-single source of truth for the firmware, the host ping program, the Linux
-CI test runner, and this page. If a byte layout changes anywhere, every
-target breaks at compile time. That's the kind of invariant you want in a
-GCS stack.
+header-only library with no OS dependencies, one source file builds both the
+parser on this page and the native command-line tools. The streams the tools
+write are decoded by the same code that defines the layout.
 
 ## Shape of the build
 
 ```
-mavlink_v2.hpp  ── #include ──┬─► mavlink_pingpong.ino     (firmware, STM32+Zephyr)
-                              ├─► mavlink_ping_host.cpp    (host, POSIX)
-                              ├─► test_mavlink_v2.cpp      (unit tests, CI)
-                              ├─► gen_stream.cpp           (demo stream recorder)
-                              └─► mavlink_wasm.cpp         (WASM binding, this repo)
+src/mavlink_v2.hpp  ── #include ──┬─► mavlink_wasm.cpp      (WASM binding)
+                                  ├─► gen_stream.cpp        (demo stream recorder)
+                                  └─► tum_to_mavlink.cpp    (trajectory converter)
 ```
 
-The last two live here; the first three live in the
-[mavlink-arduino-unoq](https://github.com/parall3led/mavlink-arduino-unoq) repo.
-The vendored `src/mavlink_v2.hpp` in this repo is byte-identical to the one there.
+[mavlink-arduino-unoq](https://github.com/parall3led/mavlink-arduino-unoq) keeps the original header for its host
+program and unit tests. The framing, CRC and parser are the same there. This copy adds the ODOMETRY message.
 
 ## Build
 
@@ -181,7 +176,7 @@ trajectory replay:
 
 The diagnostics panel uses a separate instance of the same WASM parser, so
 live input and fault tests do not disturb the animated demo replay. The parser
-currently validates the four message IDs listed in `src/mavlink_v2.hpp`;
+currently validates the five message IDs listed in `src/mavlink_v2.hpp`;
 it is not a full generated MAVLink dialect parser. Unknown message IDs use no
 CRC_EXTRA in this minimal implementation and therefore should not be treated
 as independently validated MAVLink traffic. Signed frames are not supported.
