@@ -15,8 +15,9 @@ npm ci && npm run test:browser                        # set CHROME_PATH to use a
 ```
 
 ## Rules
-- `src/mavlink_v2.hpp` is byte-identical to the one in [mavlink-arduino-unoq](https://github.com/parall3led/mavlink-arduino-unoq),
-  which runs on the microcontroller. Change it there first, then copy it.
+- `src/mavlink_v2.hpp` started as a copy of the one in [mavlink-arduino-unoq](https://github.com/parall3led/mavlink-arduino-unoq)
+  and now adds ODOMETRY. Fix the framing, CRC and parser in both repos, and compare them with `diff` before calling them the same.
+  The board's sketch has its own copy of the protocol code and doesn't include this header.
 - The `.wasm` files and their `.js` loaders are generated. Change the C++ and run `make wasm` with Emscripten 3.1.70. Never edit them.
 - The demo runs entirely in the browser. Recordings a visitor opens never leave their computer.
 - If you change the filter or a metric, update its proof in `proofs/` and its known-answer test with it.
