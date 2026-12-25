@@ -26,4 +26,6 @@ npm ci && npm run test:browser                        # set CHROME_PATH to use a
 ## What counts as done
 - The built-in streams and rehearsals are synthetic. Don't describe their scores as results from a real D455.
 - End with what changed, which checks ran, and what was not tested.
-- Commits use the owner's git identity (parall3led), with no co-author trailers.
+- Commits are authored by the person you're working for, under their own GitHub account. Only Mark's go under parall3led.
+  Before your first commit, `gh api user --jq .login` shows whose session this is. Set `git config user.name` and `user.email` to match.
+  If you can't tell, ask. No co-author trailers.
